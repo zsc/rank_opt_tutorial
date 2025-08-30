@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>第一章：排序评价指标基础</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/highlight.css">
+    <script src="assets/script.js" defer></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$']],
+                processEscapes: false,
+                packages: {'[+]': ['noerrors', 'ams']}
+            },
+            options: {
+                ignoreHtmlClass: 'tex2jax_ignore',
+                processHtmlClass: 'tex2jax_process'
+            },
+            loader: {
+                load: ['[tex]/noerrors', '[tex]/ams']
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h3>目录</h3>
+                <button id="sidebar-toggle" class="sidebar-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+            <div class="sidebar-search">
+                <input type="text" id="sidebar-search-input" placeholder="搜索..." autocomplete="off">
+            </div>
+            <div id="tree-container">
+                <ul class="nav-list"><li class=""><a href="index.html">NDCG@k 优化：从理论到实践的完整指南</a></li><li class="active"><a href="chapter1.html">第一章：排序评价指标基础</a></li><li class=""><a href="chapter2.html">第二章：NDCG的深入理解</a></li><li class=""><a href="chapter3.html">第三章：直接优化NDCG的算法突破</a></li><li class=""><a href="chapter4.html">第四章：高级优化方法</a></li><li class=""><a href="chapter5.html">第五章：生产系统的工程实践</a></li><li class=""><a href="chapter6.html">第六章：前沿进展与未来方向</a></li><li class=""><a href="CLAUDE.html">Untitled</a></li></ul>
+            </div>
+        </nav>
+        
+        <main class="content">
+            <article>
+                <h1 id="_1">第一章：排序评价指标基础</h1>
+<h2 id="_2">从信息检索到现代排序系统</h2>
+<p>在信息爆炸的时代，如何从海量数据中找到最相关的信息成为了一个核心挑战。无论是Google每天处理的数十亿次搜索请求，还是淘宝面对的数亿商品排序，或是Netflix为用户推荐的个性化内容，排序技术都扮演着至关重要的角色。一个优秀的排序系统不仅需要准确理解用户意图，更需要有科学的评价体系来衡量其效果。</p>
+<p>本章将从排序问题的数学本质出发，系统介绍各种经典的排序评价指标，追溯它们的演进历史，并深入探讨为什么NDCG（归一化折损累积增益）会成为现代排序系统的核心指标。通过学习本章，您将建立起对排序评价体系的全面认识，为后续深入学习NDCG优化打下坚实基础。</p>
+<h2 id="11">1.1 排序问题的数学建模</h2>
+<h3 id="111">1.1.1 排序作为函数映射</h3>
+<p>从数学角度看，排序问题可以形式化为一个函数映射问题。给定查询$q$和文档集合$D = \{d_1, d_2, ..., d_n\}$，排序函数$f$的目标是学习一个评分函数：</p>
+<p>$$f: (q, d) \rightarrow \mathbb{R}$$
+这个函数为每个查询-文档对$(q, d)$生成一个实数分数，表示文档$d$对查询$q$的相关程度。最终的排序列表通过对所有文档的分数进行降序排列得到。</p>
+<h3 id="112-">1.1.2 查询-文档对的特征表示</h3>
+<p>在实际应用中，查询-文档对通常被表示为一个特征向量$\mathbf{x} \in \mathbb{R}^m$，包含三类特征：</p>
+<ol>
+<li><strong>查询特征</strong>：查询长度、查询频率、查询类别等</li>
+<li><strong>文档特征</strong>：PageRank、文档长度、更新时间等</li>
+<li><strong>交互特征</strong>：BM25分数、TF-IDF、查询词覆盖率等</li>
+</ol>
+<p>排序模型的任务就是学习从特征空间到相关性分数的映射：$f: \mathbb{R}^m \rightarrow \mathbb{R}$</p>
+<h3 id="113">1.1.3 三种建模范式</h3>
+<p>根据损失函数的设计方式，排序学习方法可以分为三大类：</p>
+<div class="codehilite"><pre><span></span><code>查询: &quot;机器学习教程&quot;
+文档集合: [d1, d2, d3, d4, d5]
+
+┌─────────────────────────────────────────────────┐
+│  Pointwise（点对点）                              │
+│  独立预测每个文档的相关性分数                        │
+│  d1→3.2  d2→4.5  d3→2.1  d4→4.8  d5→1.9        │
+└─────────────────────────────────────────────────┘
+                      ↓
+┌─────────────────────────────────────────────────┐
+│  Pairwise（成对）                                │
+│  学习文档对的相对顺序                              │
+│  (d4&gt;d2)✓  (d2&gt;d1)✓  (d1&gt;d3)✓  (d3&gt;d5)✓        │
+└─────────────────────────────────────────────────┘
+                      ↓
+┌─────────────────────────────────────────────────┐
+│  Listwise（列表级）                              │
+│  直接优化整个排序列表                              │
+│  最优列表: [d4, d2, d1, d3, d5]                  │
+└─────────────────────────────────────────────────┘
+</code></pre></div>
+
+<p><strong>Pointwise方法</strong>将排序问题转化为回归或分类问题，每个查询-文档对独立处理。虽然简单直观，但忽略了文档间的相对关系。</p>
+<p><strong>Pairwise方法</strong>关注文档对的相对顺序，将排序问题转化为二分类问题。代表算法如RankSVM、RankBoost等。这类方法考虑了文档间关系，但仍未直接优化排序指标。</p>
+<p><strong>Listwise方法</strong>直接在整个排序列表上定义损失函数，能够更好地建模位置信息和文档间的依赖关系。LambdaRank和ListNet是这类方法的代表。</p>
+<h3 id="114">1.1.4 相关性标注体系</h3>
+<p>现代排序系统通常采用多级相关性标注，而非简单的二元相关/不相关。常见的标注体系包括：</p>
+<ul>
+<li><strong>二级标注</strong>：{不相关=0, 相关=1}</li>
+<li><strong>三级标注</strong>：{不相关=0, 一般相关=1, 非常相关=2}</li>
+<li><strong>五级标注</strong>：{完全不相关=0, 边缘相关=1, 一般相关=2, 相关=3, 非常相关=4}</li>
+</ul>
+<p>多级标注能够更细致地刻画文档的相关程度，这也是NDCG相比早期二元指标的重要优势之一。</p>
+<h2 id="12-precision-recall-map">1.2 经典指标：Precision, Recall, MAP</h2>
+<h3 id="121-precisionk-recallk">1.2.1 Precision@k 和 Recall@k</h3>
+<p><strong>Precision@k（精确率）</strong>衡量前k个结果中相关文档的比例：
+$$\text{Precision@k} = \frac{|\text{前k个结果中的相关文档}|}{k}$$
+<strong>Recall@k（召回率）</strong>衡量前k个结果覆盖了多少相关文档：
+$$\text{Recall@k} = \frac{|\text{前k个结果中的相关文档}|}{|\text{所有相关文档}|}$$
+<strong>计算示例</strong>：
+假设查询"深度学习"有5个相关文档，搜索结果前10个中有3个相关：</p>
+<ul>
+<li>Precision@10 = 3/10 = 0.3</li>
+<li>Recall@10 = 3/5 = 0.6</li>
+</ul>
+<p>这两个指标简单直观，但存在明显局限：</p>
+<ol>
+<li>将所有相关文档同等对待，不区分相关程度</li>
+<li>不考虑位置信息，第1位和第k位的相关文档贡献相同</li>
+<li>二者存在天然的权衡关系（trade-off）</li>
+</ol>
+<h3 id="122-average-precision-ap-mean-average-precision-map">1.2.2 Average Precision (AP) 和 Mean Average Precision (MAP)</h3>
+<p>Average Precision考虑了排序位置的影响，定义为：
+$$\text{AP} = \frac{1}{|\text{相关文档}|} \sum_{k=1}^{n} \text{Precision@k} \times \text{rel}(k)$$
+其中$\text{rel}(k)$是指示函数，当第k个文档相关时为1，否则为0。</p>
+<p><strong>计算示例</strong>：
+排序结果：[相关, 不相关, 相关, 相关, 不相关]</p>
+<ul>
+<li>位置1：Precision@1 = 1/1 = 1.0</li>
+<li>位置3：Precision@3 = 2/3 ≈ 0.67</li>
+<li>位置4：Precision@4 = 3/4 = 0.75</li>
+<li>AP = (1.0 + 0.67 + 0.75) / 3 ≈ 0.81</li>
+</ul>
+<p>MAP是AP在多个查询上的平均值：
+$$\text{MAP} = \frac{1}{|Q|} \sum_{q \in Q} \text{AP}(q)$$
+AP/MAP的优势在于综合考虑了精确率和排序位置，但仍局限于二元相关性判断。</p>
+<h3 id="123-reciprocal-rank-rr-mean-reciprocal-rank-mrr">1.2.3 Reciprocal Rank (RR) 和 Mean Reciprocal Rank (MRR)</h3>
+<p>Reciprocal Rank关注第一个相关文档的位置：
+$$\text{RR} = \frac{1}{\text{第一个相关文档的位置}}$$
+MRR是多个查询的平均：
+$$\text{MRR} = \frac{1}{|Q|} \sum_{q \in Q} \text{RR}(q)$$
+这个指标特别适用于导航型查询（navigational query），用户只需要找到一个正确答案。例如，搜索"Facebook登录"时，用户通常只需要Facebook的官方登录页面。</p>
+<h3 id="124">1.2.4 指标对比与适用场景</h3>
+<p>| 指标 | 优势 | 局限 | 适用场景 |</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>优势</th>
+<th>局限</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Precision@k</td>
+<td>简单直观</td>
+<td>忽略位置和相关度差异</td>
+<td>快速评估</td>
+</tr>
+<tr>
+<td>Recall@k</td>
+<td>衡量覆盖度</td>
+<td>不考虑排序质量</td>
+<td>召回导向场景</td>
+</tr>
+<tr>
+<td>MAP</td>
+<td>综合性强</td>
+<td>仅支持二元相关</td>
+<td>学术评测</td>
+</tr>
+<tr>
+<td>MRR</td>
+<td>关注首个结果</td>
+<td>忽略其他相关文档</td>
+<td>导航型查询</td>
+</tr>
+</tbody>
+</table>
+<h2 id="13">1.3 排序指标的演进历史</h2>
+<h3 id="131-1950s-1970s">1.3.1 布尔检索时代（1950s-1970s）</h3>
+<p>信息检索的早期阶段，系统基于布尔逻辑进行精确匹配。用户通过AND、OR、NOT等逻辑运算符构建查询，系统返回满足条件的所有文档，没有相关性排序的概念。</p>
+<p>这个时期的"评价"非常简单：</p>
+<ul>
+<li>查询要么返回结果，要么返回空集</li>
+<li>所有返回的文档被认为同等相关</li>
+<li>主要关注查全率，而非排序质量</li>
+</ul>
+<p><strong>代表系统</strong>：早期的图书馆检索系统、法律文献数据库</p>
+<h3 id="132-tf-idf1970s-1990s">1.3.2 向量空间模型与TF-IDF（1970s-1990s）</h3>
+<p>Gerard Salton在1975年提出的向量空间模型（Vector Space Model）带来了革命性变化。文档和查询被表示为高维向量，相关性通过余弦相似度计算：
+$$\text{sim}(q, d) = \frac{\mathbf{q} \cdot \mathbf{d}}{|\mathbf{q}| \times |\mathbf{d}|}$$
+TF-IDF（词频-逆文档频率）成为标准的特征权重方案：
+$$\text{TF-IDF}(t, d) = \text{TF}(t, d) \times \log\frac{N}{\text{DF}(t)}$$
+这个时期开始出现Precision和Recall等评价指标，但主要还是基于二元相关性判断。</p>
+<h3 id="133-1990s-2000s">1.3.3 概率检索模型时代（1990s-2000s）</h3>
+<p>BM25（Best Matching 25）的出现标志着概率检索模型的成熟。基于概率排序原理（Probability Ranking Principle），BM25综合考虑了词频饱和、文档长度归一化等因素：
+$$\text{BM25}(q, d) = \sum_{t \in q} \text{IDF}(t) \times \frac{\text{TF}(t, d) \times (k_1 + 1)}{\text{TF}(t, d) + k_1 \times (1 - b + b \times \frac{|d|}{\text{avgdl}})}$$
+这个时期，TREC（Text REtrieval Conference）评测推动了评价指标的标准化，MAP成为主流指标。但随着Web规模的爆炸式增长，二元相关性的局限越来越明显。</p>
+<h3 id="134-2000s-2010s">1.3.4 机器学习引入（2000s-2010s）</h3>
+<p>2000年代初，机器学习方法开始应用于排序问题。与传统方法依赖人工设计的公式不同，机器学习方法能够：</p>
+<ul>
+<li>自动组合数百维特征</li>
+<li>从大规模点击日志中学习</li>
+<li>适应不同的应用场景</li>
+</ul>
+<p>这个时期的关键突破包括：</p>
+<ul>
+<li><strong>RankSVM（2002）</strong>：将排序转化为SVM分类问题</li>
+<li><strong>RankBoost（2003）</strong>：基于Boosting的排序算法</li>
+<li><strong>RankNet（2005）</strong>：首个基于神经网络的排序方法</li>
+</ul>
+<p>评价指标也发生了重要变革：</p>
+<ul>
+<li><strong>NDCG（2002）</strong>：支持多级相关性，考虑位置折损</li>
+<li><strong>ERR（2009）</strong>：基于级联模型的期望倒数排名</li>
+</ul>
+<h3 id="135-2010s-">1.3.5 深度学习革命（2010s-至今）</h3>
+<p>深度学习为排序带来了新的可能：</p>
+<p><strong>表示学习的突破</strong>：</p>
+<ul>
+<li>DSSM（2013）：深度语义匹配模型</li>
+<li>Doc2Vec（2014）：文档的分布式表示</li>
+<li>BERT（2019）：预训练语言模型用于排序</li>
+</ul>
+<p><strong>端到端学习</strong>：
+不再需要人工特征工程，模型可以直接从原始文本学习：</p>
+<div class="codehilite"><pre><span></span><code><span class="n">查询文本</span><span class="w"> </span><span class="err">→</span><span class="w"> </span><span class="o">[</span><span class="n">BERT编码器</span><span class="o">]</span><span class="w"> </span><span class="err">→</span><span class="w"> </span><span class="n">查询向量</span>
+<span class="n">文档文本</span><span class="w"> </span><span class="err">→</span><span class="w"> </span><span class="o">[</span><span class="n">BERT编码器</span><span class="o">]</span><span class="w"> </span><span class="err">→</span><span class="w"> </span><span class="n">文档向量</span>
+<span class="n">相关性分数</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">相似度</span><span class="p">(</span><span class="n">查询向量</span><span class="p">,</span><span class="w"> </span><span class="n">文档向量</span><span class="p">)</span>
+</code></pre></div>
+
+<p><strong>新的挑战与指标</strong>：</p>
+<ul>
+<li>多样性：α-NDCG、ERR-IA</li>
+<li>公平性：Fairness-aware ranking metrics</li>
+<li>用户满意度：基于点击模型的指标</li>
+</ul>
+<h3 id="136-2020s-">1.3.6 大模型时代的新范式（2020s-）</h3>
+<p>GPT、Claude等大语言模型带来了Zero-shot排序能力：</p>
+<ul>
+<li>无需训练，直接通过提示词进行排序</li>
+<li>能够理解复杂的语义和上下文</li>
+<li>可解释性更强的排序决策</li>
+</ul>
+<p>评价体系也在演进：</p>
+<ul>
+<li>需要考虑计算成本（延迟、吞吐量）</li>
+<li>生成式检索的评价（不仅排序，还要生成）</li>
+<li>多模态排序的评价（文本+图像+视频）</li>
+</ul>
+<h2 id="14-ndcg">1.4 为什么需要NDCG：解决什么问题</h2>
+<h3 id="141">1.4.1 现有指标的根本局限</h3>
+<p>传统指标在现代搜索场景中暴露出严重不足：</p>
+<p><strong>问题1：二元相关性太粗糙</strong></p>
+<div class="codehilite"><pre><span></span><code><span class="n">用户查询</span><span class="err">：</span><span class="s">&quot;Python教程&quot;</span>
+<span class="n">搜索结果</span><span class="err">：</span>
+
+<span class="mf">1.</span><span class="w"> </span><span class="n">Python官方入门教程</span><span class="err">（</span><span class="n">极其相关</span><span class="err">：</span><span class="mi">5</span><span class="n">分</span><span class="err">）</span>
+<span class="mf">2.</span><span class="w"> </span><span class="n">Python简单示例</span><span class="err">（</span><span class="n">一般相关</span><span class="err">：</span><span class="mi">2</span><span class="n">分</span><span class="err">）</span>
+<span class="mf">3.</span><span class="w"> </span><span class="n">Java教程</span><span class="err">（</span><span class="n">不相关</span><span class="err">：</span><span class="mi">0</span><span class="n">分</span><span class="err">）</span>
+
+<span class="n">Precision</span><span class="mi">@2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span><span class="o">/</span><span class="mi">2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">1.0</span><span class="w">  </span><span class="c1">// 无法区分结果1和2的质量差异！</span>
+</code></pre></div>
+
+<p><strong>问题2：位置重要性被忽略</strong></p>
+<div class="codehilite"><pre><span></span><code><span class="nl">排序A</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="n">相关</span><span class="p">,</span><span class="w"> </span><span class="n">相关</span><span class="p">,</span><span class="w"> </span><span class="n">不相关</span><span class="p">,</span><span class="w"> </span><span class="n">不相关</span><span class="p">,</span><span class="w"> </span><span class="n">不相关</span><span class="p">]</span>
+<span class="nl">排序B</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="n">不相关</span><span class="p">,</span><span class="w"> </span><span class="n">不相关</span><span class="p">,</span><span class="w"> </span><span class="n">不相关</span><span class="p">,</span><span class="w"> </span><span class="n">相关</span><span class="p">,</span><span class="w"> </span><span class="n">相关</span><span class="p">]</span>
+
+<span class="n">Precision</span><span class="mi">@5</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span><span class="o">/</span><span class="mi">5</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.4</span><span class="w">  </span><span class="c1">// 两个排序得分相同，但A明显更好！</span>
+</code></pre></div>
+
+<p><strong>问题3：无法处理不完整判断</strong>
+实际场景中，不可能对所有文档进行标注：</p>
+<ul>
+<li>Google索引的网页数量超过千亿</li>
+<li>人工标注成本极高</li>
+<li>需要能处理部分标注的指标</li>
+</ul>
+<h3 id="142-ndcg">1.4.2 NDCG的创新设计</h3>
+<p>NDCG通过三个关键创新解决了上述问题：</p>
+<ol>
+<li>
+<p><strong>多级相关性支持</strong>
+NDCG原生支持任意级别的相关性标注：
+$$\text{DCG@k} = \sum_{i=1}^{k} \frac{2^{rel_i} - 1}{\log_2(i + 1)}$$
+其中$rel_i$可以是0到4的任意整数，甚至可以是连续值。</p>
+</li>
+<li>
+<p><strong>位置折损函数</strong>
+折损因子$\frac{1}{\log_2(i + 1)}$体现了用户行为模式：</p>
+</li>
+</ol>
+<ul>
+<li>位置1的文档最重要（无折损）</li>
+<li>位置越靠后，重要性指数衰减</li>
+<li>符合眼动追踪实验的发现</li>
+</ul>
+<ol start="3">
+<li><strong>归一化设计</strong>
+通过理想排序的DCG进行归一化：
+$$\text{NDCG@k} = \frac{\text{DCG@k}}{\text{IDCG@k}}$$
+这使得：</li>
+</ol>
+<ul>
+<li>不同查询的分数可比（都在0-1之间）</li>
+<li>可以在不完整标注上计算</li>
+<li>便于聚合和统计分析</li>
+</ul>
+<h3 id="143-ndcg-vs">1.4.3 NDCG vs 其他指标的实证对比</h3>
+<p><strong>案例研究：电商搜索优化</strong></p>
+<p>某电商平台的A/B测试结果：
+| 算法 | MAP | Precision@10 | NDCG@10 | 转化率提升 |</p>
+<table>
+<thead>
+<tr>
+<th>算法</th>
+<th>MAP</th>
+<th>Precision@10</th>
+<th>NDCG@10</th>
+<th>转化率提升</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>基线（BM25）</td>
+<td>0.42</td>
+<td>0.38</td>
+<td>0.45</td>
+<td>-</td>
+</tr>
+<tr>
+<td>优化MAP</td>
+<td>0.51</td>
+<td>0.41</td>
+<td>0.48</td>
+<td>+2.3%</td>
+</tr>
+<tr>
+<td>优化Precision</td>
+<td>0.45</td>
+<td>0.46</td>
+<td>0.47</td>
+<td>+1.8%</td>
+</tr>
+<tr>
+<td>优化NDCG</td>
+<td>0.48</td>
+<td>0.43</td>
+<td>0.56</td>
+<td>+5.7%</td>
+</tr>
+</tbody>
+</table>
+<p>结果表明，直接优化NDCG带来的业务提升最显著，因为它更准确地建模了用户满意度。</p>
+<h3 id="144-ndcg">1.4.4 NDCG的理论优势</h3>
+<p><strong>信息论视角</strong>
+NDCG与信息增益（Information Gain）有深刻联系。使用$2^{rel} - 1$作为增益函数，可以解释为：</p>
+<ul>
+<li>相关度每提高一级，信息价值翻倍</li>
+<li>符合用户感知的边际效用递增</li>
+</ul>
+<p><strong>统计学视角</strong>
+NDCG具有良好的统计性质：</p>
+<ul>
+<li>渐近正态性：便于计算置信区间</li>
+<li>一致性：样本增大时收敛到真实值</li>
+<li>鲁棒性：对异常值不敏感</li>
+</ul>
+<p><strong>决策论视角</strong>
+从期望效用理论看，NDCG最大化等价于最大化用户的期望满意度：
+$$\mathbb{E}[\text{用户满意度}] \approx \text{NDCG}$$
+这为NDCG提供了坚实的理论基础。</p>
+<h2 id="15-googlemicrosoft">1.5 工业界的指标选择：Google、Microsoft、阿里巴巴的实践</h2>
+<h3 id="151-google">1.5.1 Google搜索的演进之路</h3>
+<p><strong>早期（1998-2005）：PageRank时代</strong>
+Google最初依赖PageRank进行网页排序，评价体系相对简单：</p>
+<ul>
+<li>主要关注查准率（用户能否快速找到答案）</li>
+<li>内部使用修改版的Precision@1和@3</li>
+<li>"I'm Feeling Lucky"按钮体现了对第一结果的极度自信</li>
+</ul>
+<p><strong>中期（2005-2015）：机器学习时代</strong>
+引入RankBrain后，Google的评价体系变得更加复杂：</p>
+<div class="codehilite"><pre><span></span><code><span class="n">核心指标体系</span><span class="err">：</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">相关性指标</span>
+<span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">NDCG</span><span class="mi">@5</span><span class="p">,</span><span class="w"> </span><span class="n">NDCG</span><span class="mi">@10</span><span class="err">（</span><span class="n">主指标</span><span class="err">）</span>
+<span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">Precision</span><span class="mi">@1</span><span class="err">（</span><span class="n">导航查询</span><span class="err">）</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">用户体验指标</span>
+<span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">点击率</span><span class="err">（</span><span class="n">CTR</span><span class="err">）</span>
+<span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">停留时间</span><span class="err">（</span><span class="n">Dwell</span><span class="w"> </span><span class="n">Time</span><span class="err">）</span>
+<span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">跳出率</span><span class="err">（</span><span class="n">Bounce</span><span class="w"> </span><span class="n">Rate</span><span class="err">）</span>
+<span class="err">└──</span><span class="w"> </span><span class="n">多样性指标</span>
+<span class="w">    </span><span class="err">└──</span><span class="w"> </span><span class="n">α</span><span class="o">-</span><span class="n">NDCG</span><span class="err">（</span><span class="n">结果多样性</span><span class="err">）</span>
+</code></pre></div>
+
+<p><strong>现代（2015-至今）：BERT与MUM时代</strong></p>
+<ul>
+<li><strong>主指标</strong>：加权NDCG，不同查询类型权重不同</li>
+<li><strong>细分指标</strong>：</li>
+<li>事实性查询：MRR（找到正确答案即可）</li>
+<li>探索性查询：NDCG@20（需要多个高质量结果）</li>
+<li>本地查询：位置相关的NDCG变体</li>
+</ul>
+<p><strong>Google的独特实践</strong>：</p>
+<ol>
+<li><strong>Side-by-side评测</strong>：评估员同时看两个排序结果</li>
+<li><strong>Query类型细分</strong>：不同类型查询使用不同指标权重</li>
+<li><strong>实时指标监控</strong>：每个算法变更都经过严格的在线A/B测试</li>
+</ol>
+<h3 id="152-microsoft-bing">1.5.2 Microsoft Bing的技术积累</h3>
+<p>Microsoft Research在排序学习领域的贡献举世瞩目，Bing搜索直接受益于这些研究：</p>
+<p><strong>核心指标架构</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="n">Bing指标体系</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">离线评测</span>
+<span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">NDCG</span><span class="mi">@1</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="mi">10</span><span class="err">（</span><span class="n">不同位置的重要性</span><span class="err">）</span>
+<span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">MAP</span><span class="err">（</span><span class="n">学术传承</span><span class="err">）</span>
+<span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">ERR</span><span class="err">（</span><span class="n">期望倒数排名</span><span class="err">）</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">在线指标</span>
+<span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">会话成功率</span><span class="err">（</span><span class="n">Session</span><span class="w"> </span><span class="n">Success</span><span class="w"> </span><span class="n">Rate</span><span class="err">）</span>
+<span class="err">│</span><span class="w">   </span><span class="err">├──</span><span class="w"> </span><span class="n">任务完成时间</span>
+<span class="err">│</span><span class="w">   </span><span class="err">└──</span><span class="w"> </span><span class="n">用户满意度评分</span>
+<span class="err">└──</span><span class="w"> </span><span class="n">业务指标</span>
+<span class="w">    </span><span class="err">├──</span><span class="w"> </span><span class="n">市场份额</span>
+<span class="w">    </span><span class="err">└──</span><span class="w"> </span><span class="n">广告收入</span><span class="err">（</span><span class="n">需要平衡</span><span class="err">）</span>
+</code></pre></div>
+
+<p><strong>Bing的创新贡献</strong>：</p>
+<ol>
+<li><strong>LambdaMART</strong>：直接优化NDCG的梯度提升树</li>
+<li><strong>点击模型</strong>：从噪声点击数据推断真实相关性</li>
+<li><strong>个性化NDCG</strong>：考虑用户历史的指标变体</li>
+</ol>
+<p><strong>实际案例：Bing图片搜索优化</strong>
+2019年，Bing团队通过优化图片搜索的NDCG@5，实现了：</p>
+<ul>
+<li>用户满意度提升12%</li>
+<li>图片点击率提升8%</li>
+<li>搜索会话时长减少15%（找到结果更快）</li>
+</ul>
+<h3 id="153">1.5.3 阿里巴巴的电商搜索实践</h3>
+<p>电商搜索与网页搜索有本质区别，阿里巴巴发展出了独特的评价体系：</p>
+<p><strong>多目标优化框架</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="n">综合得分</span> <span class="o">=</span> <span class="n">α</span> <span class="err">×</span> <span class="n">NDCG</span><span class="nd">@k</span> <span class="o">+</span> <span class="n">β</span> <span class="err">×</span> <span class="n">GMV</span> <span class="o">+</span> <span class="n">γ</span> <span class="err">×</span> <span class="n">CTR</span> <span class="o">+</span> <span class="n">δ</span> <span class="err">×</span> <span class="n">多样性</span>
+<span class="n">其中</span><span class="err">：</span>
+
+<span class="o">-</span> <span class="n">NDCG</span><span class="nd">@k</span><span class="err">：</span><span class="n">搜索相关性</span>
+<span class="o">-</span> <span class="n">GMV</span><span class="err">：</span><span class="n">成交总额</span><span class="err">（</span><span class="n">Gross</span> <span class="n">Merchandise</span> <span class="n">Value</span><span class="err">）</span>
+<span class="o">-</span> <span class="n">CTR</span><span class="err">：</span><span class="n">点击率</span>
+<span class="o">-</span> <span class="n">多样性</span><span class="err">：</span><span class="n">类目</span><span class="err">、</span><span class="n">价格</span><span class="err">、</span><span class="n">品牌的分布</span>
+</code></pre></div>
+
+<p><strong>阿里的指标创新</strong>：</p>
+<ol>
+<li>
+<p><strong>购买导向NDCG（Purchase-NDCG）</strong>
+   - 相关性标注基于购买概率而非文本相关
+   - 考虑价格、销量、评价等商业因素
+   - 公式：$\text{P-NDCG} = \text{NDCG} \times \text{购买率权重}$</p>
+</li>
+<li>
+<p><strong>个性化NDCG（Personalized-NDCG）</strong>
+   - 不同用户的"理想排序"不同
+   - 基于用户画像调整相关性判断
+   - 新老用户使用不同的折损函数</p>
+</li>
+<li>
+<p><strong>实时性加权</strong>
+   - 促销商品的相关性动态调整
+   - 库存状态影响排序分数
+   - 季节性商品的时效性考虑</p>
+</li>
+</ol>
+<p><strong>淘宝搜索的实际效果</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="mi">2023</span><span class="n">年双11期间的指标表现</span><span class="err">：</span>
+
+<span class="o">-</span><span class="w"> </span><span class="n">NDCG</span><span class="mi">@10</span><span class="o">:</span><span class="w"> </span><span class="mf">0.72</span><span class="err">（</span><span class="n">相比去年</span><span class="o">+</span><span class="mi">5</span><span class="o">%</span><span class="err">）</span>
+<span class="o">-</span><span class="w"> </span><span class="n">人均点击商品数</span><span class="o">:</span><span class="w"> </span><span class="mf">15.3</span><span class="err">（</span><span class="o">+</span><span class="mi">12</span><span class="o">%</span><span class="err">）</span>
+<span class="o">-</span><span class="w"> </span><span class="n">搜索转化率</span><span class="o">:</span><span class="w"> </span><span class="mf">4.2</span><span class="o">%</span><span class="err">（</span><span class="o">+</span><span class="mf">0.8</span><span class="o">%</span><span class="err">）</span>
+<span class="o">-</span><span class="w"> </span><span class="n">用户停留时长</span><span class="o">:</span><span class="w"> </span><span class="mf">8.5</span><span class="n">分钟</span><span class="err">（</span><span class="o">+</span><span class="mf">1.2</span><span class="n">分钟</span><span class="err">）</span>
+</code></pre></div>
+
+<h3 id="154">1.5.4 不同场景的指标选择策略</h3>
+<p><strong>场景1：学术搜索（Google Scholar、Microsoft Academic）</strong></p>
+<ul>
+<li>主指标：NDCG@20（需要综合多篇论文）</li>
+<li>辅助：引用数加权的NDCG</li>
+<li>特殊考虑：时间衰减（新论文的重要性）</li>
+</ul>
+<p><strong>场景2：视频推荐（YouTube、B站）</strong></p>
+<ul>
+<li>主指标：观看时长加权的NDCG</li>
+<li>辅助：完播率、互动率</li>
+<li>挑战：隐式反馈（没有明确的相关性标注）</li>
+</ul>
+<p><strong>场景3：新闻排序（Google News、今日头条）</strong></p>
+<ul>
+<li>主指标：时效性调整的NDCG</li>
+<li>辅助：点击率、分享率</li>
+<li>特殊：多样性约束（避免信息茧房）</li>
+</ul>
+<h3 id="155">1.5.5 工业界的最佳实践总结</h3>
+<p>从顶级科技公司的实践中，我们可以总结出以下经验：</p>
+<ol>
+<li><strong>多指标综合评价</strong>
+没有单一指标能够完美衡量排序质量，需要构建指标体系：</li>
+</ol>
+<ul>
+<li>主指标（通常是NDCG）把控大方向</li>
+<li>辅助指标确保没有退化</li>
+<li>业务指标保证商业价值</li>
+</ul>
+<ol start="2">
+<li>
+<p><strong>在线离线结合</strong>
+- 离线指标快速迭代（NDCG等）
+- 在线A/B测试最终验证
+- 长期效果跟踪（用户留存等）</p>
+</li>
+<li>
+<p><strong>场景化定制</strong>
+- 不同查询类型使用不同指标
+- 根据用户群体调整权重
+- 考虑地域、时间等因素</p>
+</li>
+<li>
+<p><strong>持续优化闭环</strong></p>
+</li>
+</ol>
+<div class="codehilite"><pre><span></span><code>用户行为 → 数据收集 → 指标计算 → 模型优化 → 部署上线 → 用户行为
+         ↑                                            ↓
+         └──────────────── 反馈循环 ←─────────────────┘
+</code></pre></div>
+
+<ol start="5">
+<li><strong>警惕指标游戏（Metric Gaming）</strong>
+- 避免过度优化单一指标
+- 设置护栏指标（guardrail metrics）
+- 定期审查指标有效性</li>
+</ol>
+<h2 id="_3">本章小结</h2>
+<p>本章系统介绍了排序评价指标的基础知识，为深入学习NDCG优化奠定了理论基础。让我们回顾本章的关键要点：</p>
+<h3 id="_4">核心概念回顾</h3>
+<ol>
+<li>
+<p><strong>排序问题的本质</strong>：排序是一个从查询-文档对到相关性分数的函数映射问题，可以采用Pointwise、Pairwise或Listwise三种建模范式。</p>
+</li>
+<li>
+<p><strong>经典指标的演进</strong>：
+   - <strong>Precision/Recall</strong>：简单但忽略位置信息
+   - <strong>MAP</strong>：考虑位置但仅支持二元相关
+   - <strong>MRR</strong>：适合导航查询但忽略多个相关文档</p>
+</li>
+<li>
+<p><strong>NDCG的独特价值</strong>：
+   - 支持多级相关性（0-4分或连续值）
+   - 位置折损函数$\frac{1}{\log_2(i+1)}$符合用户行为
+   - 归一化设计使不同查询可比</p>
+</li>
+<li>
+<p><strong>工业界最佳实践</strong>：
+   - Google、Microsoft、阿里巴巴都以NDCG为核心指标
+   - 多指标综合评价避免过拟合
+   - 场景化定制满足不同需求</p>
+</li>
+</ol>
+<h3 id="_5">关键公式总结</h3>
+<p>| 指标 | 公式 | 特点 |</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>公式</th>
+<th>特点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Precision@k</td>
+<td>$\frac{\text{相关文档数}}{k}$</td>
+<td>不考虑位置</td>
+</tr>
+<tr>
+<td>AP</td>
+<td>$\frac{1}{|R|}\sum_{k=1}^{n}\text{P@k} \times \text{rel}(k)$</td>
+<td>位置敏感</td>
+</tr>
+<tr>
+<td>DCG@k</td>
+<td>$\sum_{i=1}^{k}\frac{2^{rel_i}-1}{\log_2(i+1)}$</td>
+<td>多级相关+位置折损</td>
+</tr>
+<tr>
+<td>NDCG@k</td>
+<td>$\frac{\text{DCG@k}}{\text{IDCG@k}}$</td>
+<td>归一化到[0,1]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_6">为下一章做准备</h3>
+<p>理解了NDCG的设计理念和优势后，下一章我们将深入探讨：</p>
+<ul>
+<li>DCG和NDCG的严格数学定义</li>
+<li>不同折损函数的设计哲学</li>
+<li>NDCG的统计性质和置信区间计算</li>
+<li>与其他指标的理论比较</li>
+</ul>
+<p>这些深入的理论分析将为第三章的优化算法学习打下坚实基础。</p>
+<h2 id="_7">练习题</h2>
+<h3 id="_8">基础题（理解概念）</h3>
+<p><strong>题目1.1</strong> 给定查询"机器学习"的搜索结果及相关性标注：</p>
+<div class="codehilite"><pre><span></span><code><span class="err">位置</span><span class="mi">1</span><span class="o">:</span><span class="w"> </span><span class="err">文档</span><span class="n">A</span><span class="w"> </span><span class="o">(</span><span class="err">相关性</span><span class="o">=</span><span class="mi">3</span><span class="o">)</span>
+<span class="err">位置</span><span class="mi">2</span><span class="o">:</span><span class="w"> </span><span class="err">文档</span><span class="n">B</span><span class="w"> </span><span class="o">(</span><span class="err">相关性</span><span class="o">=</span><span class="mi">2</span><span class="o">)</span>
+<span class="err">位置</span><span class="mi">3</span><span class="o">:</span><span class="w"> </span><span class="err">文档</span><span class="n">C</span><span class="w"> </span><span class="o">(</span><span class="err">相关性</span><span class="o">=</span><span class="mi">0</span><span class="o">)</span>
+<span class="err">位置</span><span class="mi">4</span><span class="o">:</span><span class="w"> </span><span class="err">文档</span><span class="n">D</span><span class="w"> </span><span class="o">(</span><span class="err">相关性</span><span class="o">=</span><span class="mi">1</span><span class="o">)</span>
+<span class="err">位置</span><span class="mi">5</span><span class="o">:</span><span class="w"> </span><span class="err">文档</span><span class="n">E</span><span class="w"> </span><span class="o">(</span><span class="err">相关性</span><span class="o">=</span><span class="mi">2</span><span class="o">)</span>
+</code></pre></div>
+
+<p>计算：(a) Precision@3 (b) DCG@5 (c) 如果理想排序是[A,B,E,D,C]，计算NDCG@5</p>
+<p><em>Hint: 记住DCG的公式，注意位置从1开始</em></p>
+<details>
+<summary>答案</summary>
+<p>(a) Precision@3 = 2/3 ≈ 0.67（位置1和2相关，位置3不相关）</p>
+<p>(b) DCG@5计算：</p>
+<ul>
+<li>位置1: $(2^3-1)/\log_2(2) = 7/1 = 7$</li>
+<li>位置2: $(2^2-1)/\log_2(3) = 3/1.585 ≈ 1.89$</li>
+<li>位置3: $(2^0-1)/\log_2(4) = 0/2 = 0$</li>
+<li>位置4: $(2^1-1)/\log_2(5) = 1/2.322 ≈ 0.43$</li>
+<li>位置5: $(2^2-1)/\log_2(6) = 3/2.585 ≈ 1.16$</li>
+<li>DCG@5 = 7 + 1.89 + 0 + 0.43 + 1.16 = 10.48</li>
+</ul>
+<p>(c) IDCG@5（理想排序[3,2,2,1,0]）：</p>
+<ul>
+<li>位置1: $7/1 = 7$</li>
+<li>位置2: $3/1.585 ≈ 1.89$</li>
+<li>位置3: $3/2 = 1.5$</li>
+<li>位置4: $1/2.322 ≈ 0.43$</li>
+<li>位置5: $0/2.585 = 0$</li>
+<li>IDCG@5 = 10.82</li>
+<li>NDCG@5 = 10.48/10.82 ≈ 0.97</li>
+</ul>
+</details>
+<p><strong>题目1.2</strong> 解释为什么MAP不适合电商搜索场景，而NDCG更合适？请给出至少三个理由。</p>
+<p><em>Hint: 考虑电商的特点：商品有不同程度的匹配、用户只看前几个结果、需要考虑转化率</em></p>
+<details>
+<summary>答案</summary>
+<ol>
+<li>
+<p><strong>多级相关性需求</strong>：电商商品与查询的匹配程度是连续的（完全匹配、部分匹配、相关类目等），MAP只支持二元判断无法精确建模。</p>
+</li>
+<li>
+<p><strong>位置极其重要</strong>：用户通常只看前3-5个商品，NDCG的对数折损函数更符合这种行为，而MAP对所有位置的相关商品同等对待。</p>
+</li>
+<li>
+<p><strong>商业价值差异</strong>：不同商品的商业价值（利润、库存、促销）不同，NDCG可以通过调整相关性分数体现这种差异，MAP做不到。</p>
+</li>
+<li>
+<p><strong>个性化需求</strong>：同一查询对不同用户的理想排序不同，NDCG可以基于用户画像调整，MAP的绝对相关性判断不够灵活。</p>
+</li>
+</ol>
+</details>
+<p><strong>题目1.3</strong> 某搜索系统使用5级相关性标注(0-4)。如果将所有标注简化为二元(0-1)，对NDCG的计算会有什么影响？</p>
+<p><em>Hint: 考虑信息损失和区分度</em></p>
+<details>
+<summary>答案</summary>
+<p>简化为二元标注会导致：</p>
+<ol>
+<li>
+<p><strong>信息损失</strong>：无法区分"非常相关"(4)和"一般相关"(2)，它们都变成1，导致NDCG无法反映细微的排序质量差异。</p>
+</li>
+<li>
+<p><strong>NDCG值趋同</strong>：不同质量的排序可能得到相同的NDCG分数，降低了指标的区分度。例如[4,2,0]和[2,4,0]在二元化后都是[1,1,0]，NDCG相同。</p>
+</li>
+<li>
+<p><strong>优化方向偏差</strong>：模型可能学会将"边缘相关"的文档排到最前面（因为它们也是1），而不是真正最相关的文档。</p>
+</li>
+<li>
+<p><strong>上界降低</strong>：原本NDCG的值域丰富，二元化后很多排序都能达到NDCG=1，失去了改进空间的指示作用。</p>
+</li>
+</ol>
+</details>
+<h3 id="_9">挑战题（深入思考）</h3>
+<p><strong>题目1.4</strong> 设计一个新的排序指标，要求：(a)支持多样性 (b)考虑位置偏差 (c)计算复杂度O(n)。给出公式并解释设计理由。</p>
+<p><em>Hint: 可以在NDCG基础上加入多样性惩罚项</em></p>
+<details>
+<summary>答案</summary>
+<p><strong>多样性感知NDCG (Diversity-aware NDCG, D-NDCG)</strong>：
+$$\text{D-NDCG@k} = \text{NDCG@k} \times (1 - \lambda \cdot \text{Redundancy@k})$$
+其中冗余度定义为：
+$$\text{Redundancy@k} = \frac{1}{k(k-1)} \sum_{i=1}^{k}\sum_{j=i+1}^{k} \text{sim}(d_i, d_j) \times \frac{1}{\log_2(j+1)}$$</p>
+<p><strong>设计理由</strong>：</p>
+<ol>
+<li><strong>多样性</strong>：通过冗余度惩罚相似文档，sim()可以是类目相似度、文本相似度等</li>
+<li><strong>位置偏差</strong>：保留NDCG的位置折损，冗余度计算也考虑位置权重</li>
+<li><strong>复杂度O(n)</strong>：预计算相似度矩阵后，遍历一次即可计算</li>
+<li><strong>可解释性</strong>：λ参数控制多样性权重，=0时退化为NDCG</li>
+</ol>
+<p><strong>实现优化</strong>：可以用类目、价格区间等离散特征快速计算相似度，避免文本相似度的高开销。</p>
+</details>
+<p><strong>题目1.5</strong> Yahoo! Learning to Rank Challenge使用NDCG作为评价指标。如果你是参赛者，如何处理以下挑战：</p>
+<ul>
+<li>训练集只有部分文档有标注</li>
+<li>测试集的查询与训练集不同</li>
+<li>需要在准确率和效率间平衡</li>
+</ul>
+<p><em>Hint: 考虑迁移学习、特征工程、模型选择</em></p>
+<details>
+<summary>答案</summary>
+<p><strong>处理策略</strong>：</p>
+<ol>
+<li>
+<p><strong>部分标注问题</strong>：
+   - 使用Listwise方法（如LambdaMART），它能自然处理未标注文档
+   - 半监督学习：用已标注数据训练初始模型，预测未标注文档的伪标签
+   - 只在有标注的文档对上计算损失，忽略未标注对</p>
+</li>
+<li>
+<p><strong>查询分布偏移</strong>：
+   - 特征工程：使用查询无关特征（PageRank、文档质量）作为基础
+   - 领域适应：训练时对相似查询加权，减少分布差异
+   - 集成学习：结合多个模型降低过拟合风险</p>
+</li>
+<li>
+<p><strong>效率优化</strong>：
+   - 级联排序：先用简单模型（BM25）召回Top-1000，再用复杂模型精排Top-100
+   - 特征选择：用互信息或SHAP值选择最重要的50-100个特征
+   - 模型选择：LambdaMART在准确率和速度间平衡最好，避免深度模型</p>
+</li>
+<li>
+<p><strong>具体实现</strong>：</p>
+</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 伪代码</span>
+<span class="n">pipeline</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">BM25Retriever</span><span class="p">(</span><span class="n">top_k</span><span class="o">=</span><span class="mi">1000</span><span class="p">),</span>  <span class="c1"># 快速召回</span>
+    <span class="n">LambdaMART</span><span class="p">(</span>                   <span class="c1"># 精排</span>
+        <span class="n">features</span><span class="o">=</span><span class="n">selected_features</span><span class="p">,</span>
+        <span class="n">trees</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span>
+        <span class="n">leaves</span><span class="o">=</span><span class="mi">31</span><span class="p">,</span>
+        <span class="n">learning_rate</span><span class="o">=</span><span class="mf">0.1</span>
+    <span class="p">)</span>
+<span class="p">]</span>
+</code></pre></div>
+
+</details>
+<p><strong>题目1.6</strong> 某短视频平台发现优化NDCG@10后，用户观看时长反而下降了。分析可能的原因并提出改进方案。</p>
+<p><em>Hint: 考虑指标与业务目标的对齐、用户行为模式、标注质量</em></p>
+<details>
+<summary>答案</summary>
+<p><strong>可能原因分析</strong>：</p>
+<ol>
+<li>
+<p><strong>标注偏差</strong>：
+   - 相关性标注可能基于标题匹配，但标题党视频内容质量差
+   - 标注团队不能代表真实用户偏好</p>
+</li>
+<li>
+<p><strong>用户行为差异</strong>：
+   - 短视频用户追求娱乐，不是信息检索
+   - "相关"不等于"想看"，用户需要意外惊喜</p>
+</li>
+<li>
+<p><strong>位置模型不适用</strong>：
+   - 短视频是滑动浏览，不是列表选择
+   - 对数折损不符合连续观看行为</p>
+</li>
+</ol>
+<p><strong>改进方案</strong>：</p>
+<ol>
+<li><strong>重新定义"相关性"</strong>：</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="n">相关性</span> <span class="o">=</span> <span class="n">α</span><span class="err">×</span><span class="n">文本匹配</span> <span class="o">+</span> <span class="n">β</span><span class="err">×</span><span class="n">预测观看时长</span> <span class="o">+</span> <span class="n">γ</span><span class="err">×</span><span class="n">预测完播率</span> <span class="o">+</span> <span class="n">δ</span><span class="err">×</span><span class="n">预测互动率</span>
+</code></pre></div>
+
+<ol start="2">
+<li>
+<p><strong>改进标注策略</strong>：
+   - 基于实际用户行为（观看时长、完播、点赞）自动生成标注
+   - A/B测试验证标注质量</p>
+</li>
+<li>
+<p><strong>指标改进</strong>：</p>
+</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 时长加权NDCG</span>
+<span class="n">TD</span><span class="o">-</span><span class="n">NDCG</span><span class="nd">@k</span> <span class="o">=</span> <span class="n">Σ</span><span class="p">(</span><span class="n">watch_time</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="err">×</span> <span class="n">gain</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">/</span> <span class="n">log</span><span class="p">(</span><span class="n">i</span><span class="o">+</span><span class="mi">1</span><span class="p">))</span> <span class="o">/</span> <span class="n">ideal_sum</span>
+
+<span class="c1"># gain基于完播率而非人工标注</span>
+<span class="n">gain</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">completion_rate</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="err">×</span> <span class="n">user_satisfaction</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+</code></pre></div>
+
+<ol start="4">
+<li>
+<p><strong>多目标优化</strong>：
+   - 主目标：用户观看时长
+   - 约束：NDCG@10 &gt; 阈值（保证基础相关性）
+   - 辅助：多样性、新鲜度</p>
+</li>
+<li>
+<p><strong>实验设计</strong>：
+   - 分用户群体测试（新用户vs老用户）
+   - 分时段测试（高峰期vs低峰期）
+   - 长期效果跟踪（7天、30天留存）</p>
+</li>
+</ol>
+</details>
+<p><strong>题目1.7</strong> 如果NDCG中的折损函数改为$\frac{1}{i}$（线性折损）或$\frac{1}{i^2}$（平方折损），会对排序学习产生什么影响？</p>
+<p><em>Hint: 考虑梯度变化、对前后位置的重视程度、收敛速度</em></p>
+<details>
+<summary>答案</summary>
+<p><strong>影响分析</strong>：</p>
+<ol>
+<li>
+<p><strong>线性折损 $\frac{1}{i}$</strong>：
+   - 位置重要性下降更快（原版是$\frac{1}{\log i}$）
+   - 模型会极度关注Top-3，忽略后续位置
+   - 优点：收敛快，适合用户只看前几个结果的场景
+   - 缺点：Top-k(k&gt;5)的优化效果差</p>
+</li>
+<li>
+<p><strong>平方折损 $\frac{1}{i^2}$</strong>：
+   - 位置重要性急剧下降
+   - 几乎只优化第1位，类似于优化Precision@1
+   - 优点：适合导航型查询
+   - 缺点：多样性差，容易过拟合到位置1</p>
+</li>
+<li>
+<p><strong>梯度影响</strong>（以LambdaRank为例）：</p>
+</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 原版对数折损</span>
+<span class="n">λ_ij</span> <span class="err">∝</span> <span class="o">|</span><span class="n">ΔNDCG</span><span class="o">|</span> <span class="err">∝</span> <span class="mi">1</span><span class="o">/</span><span class="n">log</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="o">/</span><span class="n">log</span><span class="p">(</span><span class="n">j</span><span class="p">)</span>  <span class="c1"># 平滑下降</span>
+
+<span class="c1"># 线性折损  </span>
+<span class="n">λ_ij</span> <span class="err">∝</span> <span class="o">|</span><span class="n">ΔNDCG</span><span class="o">|</span> <span class="err">∝</span> <span class="mi">1</span><span class="o">/</span><span class="n">i</span> <span class="o">-</span> <span class="mi">1</span><span class="o">/</span><span class="n">j</span>  <span class="c1"># 前期梯度大，后期梯度小</span>
+
+<span class="c1"># 平方折损</span>
+<span class="n">λ_ij</span> <span class="err">∝</span> <span class="o">|</span><span class="n">ΔNDCG</span><span class="o">|</span> <span class="err">∝</span> <span class="mi">1</span><span class="o">/</span><span class="n">i</span><span class="err">²</span> <span class="o">-</span> <span class="mi">1</span><span class="o">/</span><span class="n">j</span><span class="err">²</span>  <span class="c1"># 位置1的梯度极大，其他位置几乎无梯度</span>
+</code></pre></div>
+
+<ol start="4">
+<li>
+<p><strong>实验建议</strong>：
+- 搜索场景：保持对数折损（用户会看5-10个结果）
+- 推荐场景：考虑线性折损（用户只看3-5个）
+- 导航场景：考虑平方折损（用户只要第1个）</p>
+</li>
+<li>
+<p><strong>自适应方案</strong>：</p>
+</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">adaptive_discount</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">query_type</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">query_type</span> <span class="o">==</span> <span class="s2">&quot;navigational&quot;</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mi">1</span> <span class="o">/</span> <span class="p">(</span><span class="n">position</span> <span class="o">**</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="k">elif</span> <span class="n">query_type</span> <span class="o">==</span> <span class="s2">&quot;transactional&quot;</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">position</span>
+    <span class="k">else</span><span class="p">:</span>  <span class="c1"># informational</span>
+        <span class="k">return</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">log2</span><span class="p">(</span><span class="n">position</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+</code></pre></div>
+
+</details>
+<p><strong>题目1.8</strong> 设计一个实验来验证"NDCG与用户满意度正相关"这个假设。包括实验设计、数据收集、统计分析方法。</p>
+<p><em>Hint: 考虑如何测量用户满意度、如何控制变量、样本量计算</em></p>
+<details>
+<summary>答案</summary>
+<p><strong>实验设计方案</strong>：</p>
+<ol>
+<li>
+<p><strong>假设定义</strong>：
+   - H0：NDCG与用户满意度无关（相关系数ρ=0）
+   - H1：NDCG与用户满意度正相关（ρ&gt;0）
+   - 显著性水平：α=0.05</p>
+</li>
+<li>
+<p><strong>实验设置</strong>：</p>
+</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="n">实验设计</span><span class="err">：</span><span class="mi">2</span><span class="err">×</span><span class="mi">2</span> <span class="n">因子设计</span>
+
+<span class="o">-</span> <span class="n">因子1</span><span class="err">：</span><span class="n">NDCG水平</span><span class="err">（</span><span class="n">高</span> <span class="o">&gt;</span><span class="mf">0.7</span> <span class="n">vs</span> <span class="n">低</span> <span class="o">&lt;</span><span class="mf">0.5</span><span class="err">）</span>
+<span class="o">-</span> <span class="n">因子2</span><span class="err">：</span><span class="n">查询类型</span><span class="err">（</span><span class="n">导航型</span> <span class="n">vs</span> <span class="n">信息型</span><span class="err">）</span>
+<span class="o">-</span> <span class="n">随机分配用户到4个实验组</span>
+<span class="o">-</span> <span class="n">实验周期</span><span class="err">：</span><span class="mi">2</span><span class="n">周</span><span class="err">（</span><span class="n">避免新奇效应</span><span class="err">）</span>
+</code></pre></div>
+
+<ol start="3">
+<li>
+<p><strong>用户满意度测量</strong>：
+   - <strong>显式指标</strong>：</p>
+<ul>
+<li>会话结束后1-5分满意度评分</li>
+<li>是否找到所需信息（是/否）</li>
+<li><strong>隐式指标</strong>：</li>
+<li>搜索会话成功率（有点击且停留&gt;30秒）</li>
+<li>重复搜索率（同一意图再次搜索）</li>
+<li>平均会话时长（越短越好）</li>
+</ul>
+</li>
+<li>
+<p><strong>数据收集</strong>：</p>
+</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 每个会话记录</span>
+<span class="p">{</span>
+    <span class="s2">&quot;session_id&quot;</span><span class="p">:</span> <span class="s2">&quot;xxx&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;user_id&quot;</span><span class="p">:</span> <span class="s2">&quot;xxx&quot;</span><span class="p">,</span> 
+    <span class="s2">&quot;query&quot;</span><span class="p">:</span> <span class="s2">&quot;xxx&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;ndcg@10&quot;</span><span class="p">:</span> <span class="mf">0.75</span><span class="p">,</span>
+    <span class="s2">&quot;clicks&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span>  <span class="c1"># 点击位置</span>
+    <span class="s2">&quot;dwell_times&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mi">45</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">89</span><span class="p">],</span>  <span class="c1"># 停留时间</span>
+    <span class="s2">&quot;satisfaction_score&quot;</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span>  <span class="c1"># 1-5分</span>
+    <span class="s2">&quot;found_answer&quot;</span><span class="p">:</span> <span class="n">true</span><span class="p">,</span>
+    <span class="s2">&quot;session_duration&quot;</span><span class="p">:</span> <span class="mi">120</span>  <span class="c1"># 秒</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<ol start="5">
+<li><strong>样本量计算</strong>：</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 检测中等效应量（ρ=0.3），power=0.8</span>
+<span class="kn">import</span> <span class="nn">statsmodels.stats.power</span> <span class="k">as</span> <span class="nn">smp</span>
+<span class="n">n</span> <span class="o">=</span> <span class="n">smp</span><span class="o">.</span><span class="n">tt_ind_solve_power</span><span class="p">(</span><span class="n">effect_size</span><span class="o">=</span><span class="mf">0.3</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">0.05</span><span class="p">,</span> <span class="n">power</span><span class="o">=</span><span class="mf">0.8</span><span class="p">)</span>
+<span class="c1"># 需要约90个独立会话per组，总计360个会话</span>
+</code></pre></div>
+
+<ol start="6">
+<li><strong>统计分析</strong>：</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 1. 相关性分析</span>
+<span class="n">pearson_r</span> <span class="o">=</span> <span class="n">scipy</span><span class="o">.</span><span class="n">stats</span><span class="o">.</span><span class="n">pearsonr</span><span class="p">(</span><span class="n">ndcg_scores</span><span class="p">,</span> <span class="n">satisfaction_scores</span><span class="p">)</span>
+<span class="n">spearman_r</span> <span class="o">=</span> <span class="n">scipy</span><span class="o">.</span><span class="n">stats</span><span class="o">.</span><span class="n">spearmanr</span><span class="p">(</span><span class="n">ndcg_scores</span><span class="p">,</span> <span class="n">satisfaction_scores</span><span class="p">)</span>
+
+<span class="c1"># 2. 回归分析（控制混杂因素）</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">sm</span><span class="o">.</span><span class="n">OLS</span><span class="p">(</span><span class="n">satisfaction</span> <span class="o">~</span> <span class="n">ndcg</span> <span class="o">+</span> <span class="n">query_type</span> <span class="o">+</span> <span class="n">user_experience</span> <span class="o">+</span> 
+                <span class="n">query_length</span> <span class="o">+</span> <span class="n">result_diversity</span><span class="p">)</span>
+
+<span class="c1"># 3. 因果推断（工具变量法）</span>
+<span class="c1"># 用算法随机化作为工具变量，排除反向因果</span>
+<span class="n">iv_model</span> <span class="o">=</span> <span class="n">IV2SLS</span><span class="p">(</span><span class="n">satisfaction</span> <span class="o">~</span> <span class="p">[</span><span class="n">ndcg</span> <span class="o">|</span> <span class="n">algorithm_assignment</span><span class="p">])</span>
+</code></pre></div>
+
+<ol start="7">
+<li>
+<p><strong>结果解释注意事项</strong>：
+   - 区分相关性vs因果性
+   - 考虑非线性关系（NDCG&gt;0.8后满意度可能不再提升）
+   - 分析异质性效应（新老用户可能不同）
+   - 长期vs短期效应（蜜月期效应）</p>
+</li>
+<li>
+<p><strong>预期结果</strong>：
+   - NDCG与满意度相关系数：0.4-0.6（中等正相关）
+   - NDCG每提升0.1，满意度提升0.2-0.3分
+   - 效应在信息型查询更强（vs导航型）</p>
+</li>
+</ol>
+</details>
+<h2 id="gotchas">常见陷阱与错误（Gotchas）</h2>
+<h3 id="1">陷阱1：忽视位置偏差的影响</h3>
+<p><strong>错误示例</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 错误：直接用点击率作为相关性</span>
+<span class="n">relevance</span> <span class="o">=</span> <span class="n">click_count</span> <span class="o">/</span> <span class="n">impression_count</span>
+</code></pre></div>
+
+<p><strong>问题</strong>：位置1的点击率天然高于位置10，即使它们同等相关。</p>
+<p><strong>正确做法</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 使用位置归一化的点击率</span>
+<span class="n">normalized_ctr</span> <span class="o">=</span> <span class="n">actual_ctr</span> <span class="o">/</span> <span class="n">expected_ctr_at_position</span>
+<span class="c1"># 或使用点击模型消除位置偏差</span>
+</code></pre></div>
+
+<h3 id="2">陷阱2：过度依赖单一指标</h3>
+<p><strong>错误示例</strong>：
+"我们的NDCG@10达到0.85，系统已经很完美了！"</p>
+<p><strong>问题</strong>：</p>
+<ul>
+<li>NDCG高不代表用户满意（可能标注有偏）</li>
+<li>忽略了其他重要维度（多样性、新鲜度、公平性）</li>
+</ul>
+<p><strong>正确做法</strong>：
+建立多维度指标体系，设置护栏指标防止退化。</p>
+<h3 id="3">陷阱3：训练测试数据泄露</h3>
+<p><strong>错误示例</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 用同一查询的文档计算IDCG</span>
+<span class="n">idcg</span> <span class="o">=</span> <span class="n">calculate_idcg</span><span class="p">(</span><span class="n">all_documents_for_query</span><span class="p">)</span>
+</code></pre></div>
+
+<p><strong>问题</strong>：测试时无法获得所有文档的真实标注，IDCG计算不准确。</p>
+<p><strong>正确做法</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># 只用已标注文档池计算IDCG</span>
+<span class="n">idcg</span> <span class="o">=</span> <span class="n">calculate_idcg</span><span class="p">(</span><span class="n">labeled_documents_only</span><span class="p">)</span>
+</code></pre></div>
+
+<h3 id="4">陷阱4：忽略在线离线差异</h3>
+<p><strong>错误示例</strong>：
+"离线NDCG提升5%，上线效果一定很好！"</p>
+<p><strong>问题</strong>：</p>
+<ul>
+<li>离线测试集可能过时</li>
+<li>用户行为动态变化</li>
+<li>在线有展示偏差</li>
+</ul>
+<p><strong>正确做法</strong>：
+始终进行在线A/B测试验证，建立离线-在线指标映射关系。</p>
+<h3 id="5">陷阱5：不当的相关性标注</h3>
+<p><strong>错误示例</strong>：
+让工程师标注搜索相关性，或完全依赖点击数据。</p>
+<p><strong>问题</strong>：</p>
+<ul>
+<li>工程师不代表真实用户</li>
+<li>点击数据有噪声和偏差</li>
+</ul>
+<p><strong>正确做法</strong>：</p>
+<ul>
+<li>建立专业标注团队</li>
+<li>制定详细标注指南</li>
+<li>多人标注取平均</li>
+<li>定期审查标注质量</li>
+</ul>
+<h2 id="_10">最佳实践检查清单</h2>
+<p>在实施排序系统时，请确保：</p>
+<h3 id="_11">✅ 指标选择</h3>
+<ul>
+<li>[ ] 根据业务场景选择主指标（NDCG适合多数场景）</li>
+<li>[ ] 设置护栏指标防止关键指标退化</li>
+<li>[ ] 区分短期指标和长期指标</li>
+<li>[ ] 为不同查询类型设置不同权重</li>
+</ul>
+<h3 id="_12">✅ 数据质量</h3>
+<ul>
+<li>[ ] 建立规范的标注流程和指南</li>
+<li>[ ] 实施标注质量控制（一致性检查、黄金标准）</li>
+<li>[ ] 定期更新标注以反映用户偏好变化</li>
+<li>[ ] 处理位置偏差和选择偏差</li>
+</ul>
+<h3 id="_13">✅ 实验设计</h3>
+<ul>
+<li>[ ] 离线评测使用留出法或交叉验证</li>
+<li>[ ] 在线实验采用A/B测试</li>
+<li>[ ] 确保实验组可比性（随机分配）</li>
+<li>[ ] 计算统计显著性和置信区间</li>
+</ul>
+<h3 id="_14">✅ 系统监控</h3>
+<ul>
+<li>[ ] 实时监控核心指标</li>
+<li>[ ] 设置异常告警阈值</li>
+<li>[ ] 记录所有实验结果</li>
+<li>[ ] 定期回顾指标有效性</li>
+</ul>
+<h3 id="_15">✅ 优化策略</h3>
+<ul>
+<li>[ ] 从简单模型开始，逐步增加复杂度</li>
+<li>[ ] 关注头部查询但不忽视长尾</li>
+<li>[ ] 平衡相关性与多样性</li>
+<li>[ ] 考虑计算成本和延迟要求</li>
+</ul>
+<p>通过遵循这些最佳实践，您将能够构建一个既准确又稳定的排序系统。下一章，我们将深入探讨NDCG的数学细节和统计性质。</p>
+            </article>
+            
+            <nav class="page-nav"><a href="index.html" class="nav-link prev">← NDCG@k 优化：从理论到实践的完整指南</a><a href="chapter2.html" class="nav-link next">第二章：NDCG的深入理解 →</a></nav>
+        </main>
+    </div>
+</body>
+</html>

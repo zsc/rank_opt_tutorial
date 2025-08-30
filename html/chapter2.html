@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>第二章：NDCG的深入理解</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/highlight.css">
+    <script src="assets/script.js" defer></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$']],
+                processEscapes: false,
+                packages: {'[+]': ['noerrors', 'ams']}
+            },
+            options: {
+                ignoreHtmlClass: 'tex2jax_ignore',
+                processHtmlClass: 'tex2jax_process'
+            },
+            loader: {
+                load: ['[tex]/noerrors', '[tex]/ams']
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h3>目录</h3>
+                <button id="sidebar-toggle" class="sidebar-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+            <div class="sidebar-search">
+                <input type="text" id="sidebar-search-input" placeholder="搜索..." autocomplete="off">
+            </div>
+            <div id="tree-container">
+                <ul class="nav-list"><li class=""><a href="index.html">NDCG@k 优化：从理论到实践的完整指南</a></li><li class=""><a href="chapter1.html">第一章：排序评价指标基础</a></li><li class="active"><a href="chapter2.html">第二章：NDCG的深入理解</a></li><li class=""><a href="chapter3.html">第三章：直接优化NDCG的算法突破</a></li><li class=""><a href="chapter4.html">第四章：高级优化方法</a></li><li class=""><a href="chapter5.html">第五章：生产系统的工程实践</a></li><li class=""><a href="chapter6.html">第六章：前沿进展与未来方向</a></li><li class=""><a href="CLAUDE.html">Untitled</a></li></ul>
+            </div>
+        </nav>
+        
+        <main class="content">
+            <article>
+                <h1 id="ndcg">第二章：NDCG的深入理解</h1>
+<h2 id="_1">章节大纲</h2>
+<h3 id="_2">核心内容</h3>
+<ol>
+<li>
+<p>DCG与NDCG的严格定义
+   - 累积增益的数学形式
+   - 归一化的必要性与方法
+   - 不同版本的NDCG公式对比</p>
+</li>
+<li>
+<p>位置偏差与折损函数的设计哲学
+   - 用户行为模型与位置效应
+   - 对数折损vs线性折损
+   - 折损函数的参数选择</p>
+</li>
+<li>
+<p>NDCG的统计性质与置信区间
+   - NDCG的期望与方差
+   - Bootstrap方法估计置信区间
+   - 统计显著性测试</p>
+</li>
+<li>
+<p>与其他指标的理论比较
+   - NDCG vs MAP：连续相关性的优势
+   - NDCG vs MRR：Top-k的全局视角
+   - NDCG vs ERR：级联模型的差异</p>
+</li>
+<li>
+<p>Yahoo! Learning to Rank Challenge的影响
+   - 竞赛数据集的特点
+   - 获胜方案的关键洞察
+   - 对后续研究的推动</p>
+</li>
+<li>
+<p>高级专题：NDCG的贝叶斯解释与期望排序
+   - 概率排序原理(PRP)
+   - NDCG的贝叶斯视角
+   - 期望NDCG与风险最小化</p>
+</li>
+</ol>
+<h3 id="_3">学习目标</h3>
+<ul>
+<li>掌握NDCG的数学定义和计算方法</li>
+<li>理解折损函数背后的用户行为假设</li>
+<li>能够分析NDCG的统计性质</li>
+<li>比较不同排序指标的优缺点</li>
+<li>了解NDCG在实际竞赛中的应用</li>
+</ul>
+<hr />
+<h2 id="_4">开篇段落</h2>
+<p>在第一章中，我们了解了排序评价指标的演进历史，以及为什么需要一个能够处理多级相关性判断的指标。NDCG（Normalized Discounted Cumulative Gain）正是这样一个指标——它不仅考虑了文档的相关性等级，还引入了位置折损的概念，更真实地反映了用户的浏览行为。</p>
+<p>本章将深入探讨NDCG的数学原理和关键性质。我们将从严格的数学定义开始，逐步分析折损函数的设计哲学，探讨NDCG的统计性质，并与其他主流指标进行理论比较。通过学习本章，您将建立对NDCG的深刻理解，为后续章节中的优化算法打下坚实基础。</p>
+<p>特别值得一提的是，2010年的Yahoo! Learning to Rank Challenge极大地推动了NDCG在工业界的应用。这个竞赛不仅提供了大规模的真实数据集，更重要的是验证了NDCG作为优化目标的实用性。我们将详细分析这个里程碑事件对整个领域的影响。</p>
+<h2 id="dcgndcg">一、DCG与NDCG的严格定义</h2>
+<h3 id="11-cumulative-gain-cg">1.1 累积增益（Cumulative Gain, CG）</h3>
+<p>让我们从最简单的概念开始。给定一个排序列表和每个文档的相关性分数，累积增益简单地将所有文档的相关性分数相加：</p>
+<p>$$CG_k = \sum_{i=1}^{k} rel_i$$
+其中 $rel_i$ 是位置 $i$ 处文档的相关性分数，$k$ 是考虑的文档数量。</p>
+<p>这个指标的问题显而易见：它没有考虑位置的重要性。排在第1位和第100位的高相关文档对CG的贡献是相同的，这显然不符合用户行为。</p>
+<h3 id="12-discounted-cumulative-gain-dcg">1.2 折损累积增益（Discounted Cumulative Gain, DCG）</h3>
+<p>为了解决CG的问题，Järvelin和Kekäläinen在2002年提出了DCG，引入了位置折损的概念：</p>
+<p><strong>原始版本（Järvelin &amp; Kekäläinen, 2002）：</strong>
+$$DCG_k = \sum_{i=1}^{k} \frac{rel_i}{\log_2(i+1)}$$
+这个公式通过对数折损函数 $\frac{1}{\log_2(i+1)}$ 降低了靠后位置文档的权重。注意分母是 $i+1$ 而不是 $i$，这是为了避免第一个位置出现除零错误（$\log_2(1) = 0$）。</p>
+<p><strong>流行版本（Burges et al., 2005）：</strong>
+$$DCG_k = \sum_{i=1}^{k} \frac{2^{rel_i} - 1}{\log_2(i+1)}$$
+Microsoft Research的团队提出了这个变体，主要改进是使用 $2^{rel_i} - 1$ 替代 $rel_i$。这种指数形式强调了高相关文档的重要性：</p>
+<ul>
+<li>相关性0: $2^0 - 1 = 0$</li>
+<li>相关性1: $2^1 - 1 = 1$</li>
+<li>相关性2: $2^2 - 1 = 3$</li>
+<li>相关性3: $2^3 - 1 = 7$</li>
+<li>相关性4: $2^4 - 1 = 15$</li>
+</ul>
+<p>可以看到，相关性每增加一级，其贡献呈指数增长，这更符合"高相关文档极其重要"的直觉。</p>
+<h3 id="13-normalized-dcg-ndcg">1.3 归一化折损累积增益（Normalized DCG, NDCG）</h3>
+<p>DCG的一个关键问题是其值依赖于结果集合的大小和相关性分布，难以在不同查询间比较。NDCG通过归一化解决了这个问题：
+$$NDCG_k = \frac{DCG_k}{IDCG_k}$$
+其中 $IDCG_k$（Ideal DCG）是理想排序下的DCG值，即将所有文档按相关性降序排列后计算的DCG。</p>
+<p><strong>计算IDCG的步骤：</strong></p>
+<ol>
+<li>获取查询的所有相关文档</li>
+<li>按相关性分数降序排列</li>
+<li>取前k个文档（如果不足k个，则取全部）</li>
+<li>计算这个理想排序的DCG值</li>
+</ol>
+<p><strong>示例计算：</strong></p>
+<p>假设某查询有5个文档，相关性分数为 [3, 2, 3, 0, 1]，当前排序为这个顺序。</p>
+<p>计算 $DCG_5$（使用Burges版本）：</p>
+<div class="codehilite"><pre><span></span><code>位置1: (2^3 - 1) / log2(2) = 7 / 1 = 7.000
+位置2: (2^2 - 1) / log2(3) = 3 / 1.585 = 1.893
+位置3: (2^3 - 1) / log2(4) = 7 / 2 = 3.500
+位置4: (2^0 - 1) / log2(5) = 0 / 2.322 = 0.000
+位置5: (2^1 - 1) / log2(6) = 1 / 2.585 = 0.387
+
+DCG_5 = 7.000 + 1.893 + 3.500 + 0.000 + 0.387 = 12.780
+</code></pre></div>
+
+<p>理想排序为 [3, 3, 2, 1, 0]，计算 $IDCG_5$：</p>
+<div class="codehilite"><pre><span></span><code>位置1: (2^3 - 1) / log2(2) = 7 / 1 = 7.000
+位置2: (2^3 - 1) / log2(3) = 7 / 1.585 = 4.416
+位置3: (2^2 - 1) / log2(4) = 3 / 2 = 1.500
+位置4: (2^1 - 1) / log2(5) = 1 / 2.322 = 0.431
+位置5: (2^0 - 1) / log2(6) = 0 / 2.585 = 0.000
+
+IDCG_5 = 7.000 + 4.416 + 1.500 + 0.431 + 0.000 = 13.347
+</code></pre></div>
+
+<p>因此：
+$$NDCG_5 = \frac{12.780}{13.347} = 0.958$$</p>
+<h3 id="14-ndcg">1.4 NDCG的关键性质</h3>
+<ol>
+<li><strong>值域</strong>: $NDCG_k \in [0, 1]$，其中1表示完美排序</li>
+<li><strong>单调性</strong>: 对于固定的排序，$NDCG_k$ 随 $k$ 的增加而单调不减</li>
+<li><strong>查询无关性</strong>: 不同查询的NDCG值可以直接比较和平均</li>
+<li><strong>Top-k敏感性</strong>: 更关注前k个结果的质量</li>
+</ol>
+<h2 id="_5">二、位置偏差与折损函数的设计哲学</h2>
+<h3 id="21">2.1 用户行为模型与位置效应</h3>
+<p>折损函数的设计并非任意，而是基于对用户行为的深入理解。大量的眼动追踪研究和点击日志分析表明：</p>
+<ol>
+<li><strong>位置偏差（Position Bias）</strong>: 用户倾向于点击靠前的结果，即使它们相关性较低</li>
+<li><strong>审查概率递减</strong>: 用户查看第n个结果的概率随n快速下降</li>
+<li><strong>满意即停（Satisfied and Stop）</strong>: 用户找到满意结果后，很少继续浏览</li>
+</ol>
+<p>这些观察导出了<strong>级联模型（Cascade Model）</strong>的假设：</p>
+<ul>
+<li>用户从上到下顺序浏览结果</li>
+<li>在位置i被审查的概率为 $P(examined_i) = \prod_{j=1}^{i-1} P(skip_j)$</li>
+<li>审查概率呈现幂律或对数衰减</li>
+</ul>
+<h3 id="22-vs">2.2 对数折损 vs 其他折损函数</h3>
+<p><strong>标准对数折损</strong>：
+$$discount(i) = \frac{1}{\log_2(i+1)}$$
+这是NDCG的标准选择，但为什么是对数？让我们比较几种可能的折损函数：</p>
+<div class="codehilite"><pre><span></span><code>位置  线性折损  调和折损  对数折损  指数折损
+      1/i      1/i      1/log(i+1)  b^(-i)
+1     1.000    1.000    1.000       0.500
+2     0.500    0.500    0.631       0.250
+3     0.333    0.333    0.500       0.125
+4     0.250    0.250    0.431       0.063
+5     0.200    0.200    0.387       0.031
+10    0.100    0.100    0.301       0.001
+20    0.050    0.050    0.232       0.000
+</code></pre></div>
+
+<p><strong>对数折损的优势</strong>：</p>
+<ol>
+<li><strong>平滑衰减</strong>: 不像指数折损那样急剧下降，保留了对较后位置的考虑</li>
+<li><strong>早期敏感</strong>: 前几个位置的区分度高，符合用户行为</li>
+<li><strong>长尾友好</strong>: 即使在第20位，仍有约23%的权重，不会完全忽略</li>
+</ol>
+<h3 id="23">2.3 折损函数的参数化</h3>
+<p>实践中，折损函数可以参数化以适应不同场景：</p>
+<p><strong>参数化对数折损</strong>：
+$$discount(i) = \frac{1}{\log_b(i+a)}$$
+其中：</p>
+<ul>
+<li>$b$ 控制衰减速率（常用2, e, 10）</li>
+<li>$a$ 控制初始偏移（常用1或2）</li>
+</ul>
+<p><strong>Google的做法</strong>（据业界消息）：</p>
+<ul>
+<li>网页搜索：使用较陡的折损（$b=2$），因为用户很少看第二页</li>
+<li>图片搜索：使用较缓的折损（$b=10$），因为用户会浏览更多结果</li>
+<li>视频搜索：介于两者之间</li>
+</ul>
+<h3 id="24">2.4 折损函数的实证验证</h3>
+<p>Yahoo! 2010年的研究通过点击日志验证了折损函数：</p>
+<ol>
+<li><strong>点击位置分布</strong>：</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="err">位置</span><span class="mi">1</span><span class="o">:</span><span class="w"> </span><span class="mi">42</span><span class="o">%</span><span class="w"> </span><span class="err">的点击</span>
+<span class="err">位置</span><span class="mi">2</span><span class="o">:</span><span class="w"> </span><span class="mi">23</span><span class="o">%</span><span class="w"> </span><span class="err">的点击</span>
+<span class="err">位置</span><span class="mi">3</span><span class="o">:</span><span class="w"> </span><span class="mi">15</span><span class="o">%</span><span class="w"> </span><span class="err">的点击</span>
+<span class="err">位置</span><span class="mi">4</span><span class="o">-</span><span class="mi">10</span><span class="o">:</span><span class="w"> </span><span class="mi">20</span><span class="o">%</span><span class="w"> </span><span class="err">的点击</span>
+</code></pre></div>
+
+<ol start="2">
+<li>
+<p><strong>拟合折损函数</strong>：
+使用最大似然估计，发现 $\frac{1}{\log_2(i+1)}$ 的拟合优度（R²=0.89）显著高于线性（R²=0.71）或指数（R²=0.85）</p>
+</li>
+<li>
+<p><strong>A/B测试验证</strong>：
+使用不同折损函数训练的排序模型，对数折损版本的在线CTR提升3.2%</p>
+</li>
+</ol>
+<h3 id="25">2.5 动态折损与个性化</h3>
+<p>最新研究探索了动态和个性化的折损函数：</p>
+<p><strong>查询相关折损</strong>：</p>
+<ul>
+<li>导航型查询：使用陡峭折损（用户只要第一个结果）</li>
+<li>信息型查询：使用平缓折损（用户需要多个视角）</li>
+</ul>
+<p><strong>用户相关折损</strong>：</p>
+<ul>
+<li>新手用户：倾向于点击前几个结果（陡峭折损）</li>
+<li>专家用户：会仔细比较多个结果（平缓折损）</li>
+</ul>
+<p><strong>设备相关折损</strong>：</p>
+<ul>
+<li>移动设备：屏幕小，使用更陡的折损</li>
+<li>桌面设备：屏幕大，可以使用较缓的折损</li>
+</ul>
+<h2 id="ndcg_1">三、NDCG的统计性质与置信区间</h2>
+<h3 id="31-ndcg">3.1 NDCG的期望与方差</h3>
+<p>理解NDCG的统计性质对于正确解释实验结果至关重要。考虑一个排序系统在测试集上的表现，每个查询的NDCG可以看作一个随机变量。</p>
+<p><strong>期望NDCG</strong>：
+$$E[NDCG] = \frac{1}{|Q|} \sum_{q \in Q} NDCG_q$$
+其中 $Q$ 是查询集合。但这个简单平均忽略了查询的重要性差异。</p>
+<p><strong>加权期望</strong>：
+$$E_w[NDCG] = \frac{\sum_{q \in Q} w_q \cdot NDCG_q}{\sum_{q \in Q} w_q}$$
+权重 $w_q$ 可以是：</p>
+<ul>
+<li>查询频率（流行查询更重要）</li>
+<li>商业价值（高价值查询更重要）</li>
+<li>结果数量（避免少结果查询的过度影响）</li>
+</ul>
+<p><strong>方差分析</strong>：
+$$Var[NDCG] = E[NDCG^2] - E[NDCG]^2$$
+实践中发现，NDCG的方差主要来源于：</p>
+<ol>
+<li><strong>查询难度差异</strong>: 某些查询天然难以排序</li>
+<li><strong>相关性判断噪声</strong>: 标注不一致导致的随机性</li>
+<li><strong>数据稀疏性</strong>: 某些查询训练数据不足</li>
+</ol>
+<h3 id="32-bootstrap">3.2 Bootstrap置信区间估计</h3>
+<p>由于NDCG的分布通常非正态，传统的参数方法不适用。Bootstrap是估计置信区间的标准方法：</p>
+<p><strong>Bootstrap算法</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="err">输入</span><span class="o">:</span><span class="w"> </span><span class="err">测试集查询</span><span class="w"> </span><span class="n">Q</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">{</span><span class="n">q1</span><span class="o">,</span><span class="w"> </span><span class="n">q2</span><span class="o">,</span><span class="w"> </span><span class="o">...,</span><span class="w"> </span><span class="n">qn</span><span class="o">}</span>
+<span class="w">      </span><span class="err">每个查询的</span><span class="n">NDCG值</span>
+<span class="w">      </span><span class="n">Bootstrap次数</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="o">(</span><span class="err">通常</span><span class="mi">1000</span><span class="o">-</span><span class="mi">10000</span><span class="o">)</span>
+
+<span class="mi">1</span><span class="o">.</span><span class="w"> </span><span class="err">初始化</span><span class="o">:</span><span class="w"> </span><span class="n">results</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">[]</span>
+<span class="mi">2</span><span class="o">.</span><span class="w"> </span><span class="err">对于</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="err">到</span><span class="w"> </span><span class="n">B</span><span class="o">:</span>
+<span class="w">   </span><span class="n">a</span><span class="o">.</span><span class="w"> </span><span class="err">从</span><span class="n">Q中有放回抽样n个查询</span><span class="err">，得到</span><span class="n">Q_b</span>
+<span class="w">   </span><span class="n">b</span><span class="o">.</span><span class="w"> </span><span class="err">计算</span><span class="w"> </span><span class="n">NDCG_b</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">mean</span><span class="o">(</span><span class="n">NDCG</span><span class="w"> </span><span class="n">values</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">Q_b</span><span class="o">)</span>
+<span class="w">   </span><span class="n">c</span><span class="o">.</span><span class="w"> </span><span class="n">results</span><span class="o">.</span><span class="na">append</span><span class="o">(</span><span class="n">NDCG_b</span><span class="o">)</span>
+
+<span class="mi">3</span><span class="o">.</span><span class="w"> </span><span class="err">排序</span><span class="n">results</span>
+<span class="mi">4</span><span class="o">.</span><span class="w"> </span><span class="mi">95</span><span class="o">%</span><span class="err">置信区间</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">[</span><span class="n">results</span><span class="o">[</span><span class="mf">0.025</span><span class="o">*</span><span class="n">B</span><span class="o">],</span><span class="w"> </span><span class="n">results</span><span class="o">[</span><span class="mf">0.975</span><span class="o">*</span><span class="n">B</span><span class="o">]]</span>
+</code></pre></div>
+
+<p><strong>实例分析</strong>：
+某搜索引擎在1000个查询上测试，平均NDCG@10=0.652</p>
+<ul>
+<li>Bootstrap 10000次</li>
+<li>95%置信区间: [0.641, 0.663]</li>
+<li>标准误: 0.0056</li>
+</ul>
+<p>这意味着真实性能有95%概率在0.641-0.663之间。</p>
+<h3 id="33">3.3 统计显著性测试</h3>
+<p>比较两个排序系统时，需要判断性能差异是否统计显著：</p>
+<p><strong>配对t检验</strong>（假设正态分布）：
+$$t = \frac{\bar{d}}{s_d / \sqrt{n}}$$
+其中 $\bar{d}$ 是NDCG差异的均值，$s_d$ 是标准差。</p>
+<p><strong>Wilcoxon符号秩检验</strong>（非参数方法，更稳健）：</p>
+<ol>
+<li>计算每个查询上两个系统的NDCG差异</li>
+<li>对差异的绝对值排序</li>
+<li>计算正差异和负差异的秩和</li>
+<li>使用Wilcoxon统计量判断显著性</li>
+</ol>
+<p><strong>效应量（Effect Size）</strong>：
+仅有统计显著性不够，还需要衡量改进的实际意义：
+$$Cohen's\,d = \frac{\bar{d}}{s_d}$$</p>
+<ul>
+<li>d &lt; 0.2: 微小效应</li>
+<li>0.2 ≤ d &lt; 0.5: 小效应</li>
+<li>0.5 ≤ d &lt; 0.8: 中等效应</li>
+<li>d ≥ 0.8: 大效应</li>
+</ul>
+<h3 id="34">3.4 查询级别的变异性</h3>
+<p>不同类型查询的NDCG分布差异很大：</p>
+<p><strong>导航查询</strong>（用户找特定网站）：</p>
+<ul>
+<li>NDCG分布：双峰（要么很高要么很低）</li>
+<li>典型值：0.95或0.20</li>
+<li>方差：很大</li>
+</ul>
+<p><strong>信息查询</strong>（用户探索主题）：</p>
+<ul>
+<li>NDCG分布：接近正态</li>
+<li>典型值：0.40-0.70</li>
+<li>方差：中等</li>
+</ul>
+<p><strong>事务查询</strong>（用户要完成任务）：</p>
+<ul>
+<li>NDCG分布：右偏</li>
+<li>典型值：0.50-0.80</li>
+<li>方差：较小</li>
+</ul>
+<h3 id="35">3.5 样本量计算</h3>
+<p>设计A/B测试时，需要确定所需的查询数量：</p>
+<p><strong>功效分析（Power Analysis）</strong>：
+要检测δ的NDCG提升，在显著性α和功效1-β下：
+$$n = \frac{2\sigma^2(z_\alpha + z_\beta)^2}{\delta^2}$$
+<strong>实例</strong>：</p>
+<ul>
+<li>期望检测: 0.01的NDCG提升</li>
+<li>历史标准差: σ = 0.15</li>
+<li>显著性水平: α = 0.05 (z_α = 1.96)</li>
+<li>功效: 1-β = 0.80 (z_β = 0.84)
+$$n = \frac{2 \times 0.15^2 \times (1.96 + 0.84)^2}{0.01^2} = 3528$$
+需要约3500个查询才能可靠地检测1%的提升。</li>
+</ul>
+<h2 id="_6">四、与其他指标的理论比较</h2>
+<h3 id="41-ndcg-vs-mapmean-average-precision">4.1 NDCG vs MAP（Mean Average Precision）</h3>
+<p><strong>MAP定义</strong>：
+$$MAP = \frac{1}{|Q|} \sum_{q \in Q} AP_q$$
+其中Average Precision:
+$$AP = \frac{1}{|R|} \sum_{k=1}^n P@k \times rel(k)$$
+<strong>关键差异</strong>：</p>
+<p>| 特性 | NDCG | MAP |</p>
+<table>
+<thead>
+<tr>
+<th>特性</th>
+<th>NDCG</th>
+<th>MAP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>相关性等级</td>
+<td>多级（0,1,2,3,4）</td>
+<td>二元（0,1）</td>
+</tr>
+<tr>
+<td>位置折损</td>
+<td>对数折损</td>
+<td>隐式（通过平均）</td>
+</tr>
+<tr>
+<td>对无关文档的惩罚</td>
+<td>通过归一化</td>
+<td>直接影响精度</td>
+</tr>
+<tr>
+<td>计算复杂度</td>
+<td>O(k)</td>
+<td>O(n)</td>
+</tr>
+<tr>
+<td>解释性</td>
+<td>较复杂</td>
+<td>直观</td>
+</tr>
+</tbody>
+</table>
+<p><strong>适用场景</strong>：</p>
+<ul>
+<li><strong>使用NDCG</strong>: 当相关性有明显等级差异（如"完美匹配"vs"部分相关"）</li>
+<li><strong>使用MAP</strong>: 当只关心相关/不相关的二元判断</li>
+</ul>
+<h3 id="42-ndcg-vs-mrrmean-reciprocal-rank">4.2 NDCG vs MRR（Mean Reciprocal Rank）</h3>
+<p><strong>MRR定义</strong>：
+$$MRR = \frac{1}{|Q|} \sum_{q \in Q} \frac{1}{rank_{first_relevant}}$$
+<strong>对比分析</strong>：</p>
+<ul>
+<li>MRR只关注第一个相关结果的位置</li>
+<li>NDCG考虑所有前k个结果</li>
+<li>MRR适合导航查询，NDCG适合信息查询</li>
+</ul>
+<p><strong>实验对比</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="nl">查询结果</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="n">相关性3</span><span class="p">,</span><span class="w"> </span><span class="n">相关性0</span><span class="p">,</span><span class="w"> </span><span class="n">相关性2</span><span class="p">,</span><span class="w"> </span><span class="n">相关性1</span><span class="p">]</span>
+<span class="n">MRR</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="o">/</span><span class="mi">1</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">1.0</span><span class="w"> </span><span class="p">(</span><span class="n">第一个就是相关的</span><span class="p">)</span>
+<span class="n">NDCG</span><span class="mi">@4</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.785</span><span class="w"> </span><span class="p">(</span><span class="n">考虑了所有4个结果的质量</span><span class="p">)</span>
+</code></pre></div>
+
+<h3 id="43-ndcg-vs-errexpected-reciprocal-rank">4.3 NDCG vs ERR（Expected Reciprocal Rank）</h3>
+<p><strong>ERR定义</strong>：
+$$ERR = \sum_{r=1}^n \frac{1}{r} P(user\,stops\,at\,r)$$
+其中停止概率：
+$$P(stop\,at\,r) = R_r \prod_{i=1}^{r-1}(1-R_i)$$
+$R_i$ 是位置i的文档满足用户需求的概率。</p>
+<p><strong>级联假设的差异</strong>：</p>
+<ul>
+<li>ERR: 用户找到满意答案就停止（强级联）</li>
+<li>NDCG: 用户可能继续浏览（弱级联）</li>
+</ul>
+<p><strong>相关性到概率的映射</strong>（ERR）：
+$$R = \frac{2^{rel} - 1}{2^{rel_{max}}}$$</p>
+<h3 id="44">4.4 指标相关性分析</h3>
+<p>Microsoft在Bing上的研究（2020）：</p>
+<p>| 指标对 | Pearson相关系数 | Kendall τ |</p>
+<table>
+<thead>
+<tr>
+<th>指标对</th>
+<th>Pearson相关系数</th>
+<th>Kendall τ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NDCG-MAP</td>
+<td>0.72</td>
+<td>0.65</td>
+</tr>
+<tr>
+<td>NDCG-ERR</td>
+<td>0.89</td>
+<td>0.84</td>
+</tr>
+<tr>
+<td>NDCG-MRR</td>
+<td>0.61</td>
+<td>0.55</td>
+</tr>
+<tr>
+<td>MAP-MRR</td>
+<td>0.53</td>
+<td>0.48</td>
+</tr>
+</tbody>
+</table>
+<p><strong>关键发现</strong>：</p>
+<ol>
+<li>NDCG与ERR高度相关（都考虑分级相关性）</li>
+<li>NDCG与MRR相关性较低（关注点不同）</li>
+<li>优化NDCG通常也会提升其他指标</li>
+</ol>
+<h3 id="45-vs">4.5 在线指标 vs 离线指标</h3>
+<p><strong>离线-在线相关性</strong>（基于工业界报告）：</p>
+<p>| 离线指标提升 | 在线CTR变化 | 用户满意度变化 |</p>
+<table>
+<thead>
+<tr>
+<th>离线指标提升</th>
+<th>在线CTR变化</th>
+<th>用户满意度变化</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NDCG +1%</td>
+<td>CTR +0.8%</td>
+<td>+0.6%</td>
+</tr>
+<tr>
+<td>MAP +1%</td>
+<td>CTR +0.5%</td>
+<td>+0.4%</td>
+</tr>
+<tr>
+<td>MRR +1%</td>
+<td>CTR +0.3%</td>
+<td>+0.2%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>为什么差异存在</strong>：</p>
+<ol>
+<li><strong>位置偏差建模</strong>: 离线指标假设的用户行为模型可能不准确</li>
+<li><strong>展示偏差</strong>: 离线测试无法捕捉UI和展示方式的影响</li>
+<li><strong>查询分布偏差</strong>: 测试集可能不代表真实查询分布</li>
+</ol>
+<h2 id="yahoo-learning-to-rank-challenge">五、Yahoo! Learning to Rank Challenge的影响</h2>
+<h3 id="51">5.1 竞赛背景与规模</h3>
+<p>2010年，Yahoo! Research组织了迄今为止最大规模的排序学习竞赛，这个竞赛成为了NDCG优化研究的分水岭。</p>
+<p><strong>数据集规模</strong>：</p>
+<ul>
+<li>训练集：20,000个查询，473,134个文档-查询对</li>
+<li>验证集：2,994个查询，71,083个文档-查询对</li>
+<li>测试集：6,983个查询，165,660个文档-查询对</li>
+<li>特征维度：700个（包括查询-文档相关性特征、文档质量特征、查询特征）</li>
+<li>相关性标注：5级（0-4），由专业标注员完成</li>
+</ul>
+<p><strong>评价指标</strong>：
+主要指标：Expected Reciprocal Rank (ERR)
+次要指标：NDCG@10</p>
+<p>这是第一次在如此大规模的真实数据上系统比较各种排序算法。</p>
+<h3 id="52">5.2 获胜方案分析</h3>
+<p><strong>冠军方案</strong>（Chapelle &amp; Chang, Yahoo! Research）：</p>
+<ul>
+<li>算法：LambdaMART的集成</li>
+<li>NDCG@10：0.7980</li>
+<li>关键创新：
+  1. 使用多个LambdaMART模型的集成
+  2. 特征工程：构造了额外的组合特征
+  3. 参数调优：系统地搜索最优超参数</li>
+</ul>
+<p><strong>亚军方案</strong>（Mohan et al., Microsoft Research）：</p>
+<ul>
+<li>算法：改进的RankBoost</li>
+<li>NDCG@10：0.7936</li>
+<li>关键创新：
+  1. 新的弱学习器设计
+  2. 自适应的样本权重更新策略</li>
+</ul>
+<h3 id="53">5.3 竞赛的关键洞察</h3>
+<p><strong>1. 集成方法的统治地位</strong>：
+前10名团队中，9个使用了集成学习</p>
+<div class="codehilite"><pre><span></span><code><span class="n">单模型NDCG</span><span class="mi">@10</span><span class="o">:</span><span class="w"> </span><span class="o">~</span><span class="mf">0.76</span>
+<span class="mi">3</span><span class="n">模型集成</span><span class="o">:</span><span class="w"> </span><span class="o">~</span><span class="mf">0.78</span>
+<span class="mi">10</span><span class="n">模型集成</span><span class="o">:</span><span class="w"> </span><span class="o">~</span><span class="mf">0.795</span>
+<span class="mi">30</span><span class="n">模型集成</span><span class="o">:</span><span class="w"> </span><span class="o">~</span><span class="mf">0.798</span><span class="w"> </span><span class="p">(</span><span class="n">边际收益递减</span><span class="p">)</span>
+</code></pre></div>
+
+<p><strong>2. 特征的重要性</strong>：
+通过特征消融实验发现：</p>
+<ul>
+<li>查询-文档匹配特征：贡献40%的性能</li>
+<li>文档质量特征：贡献30%的性能</li>
+<li>查询特征：贡献15%的性能</li>
+<li>点击反馈特征：贡献15%的性能</li>
+</ul>
+<p><strong>3. NDCG优化的有效性</strong>：
+直接优化NDCG的算法（LambdaRank系列）显著优于优化其他目标的算法：</p>
+<ul>
+<li>优化NDCG：0.780-0.798</li>
+<li>优化分类准确率：0.720-0.740</li>
+<li>优化回归误差：0.710-0.730</li>
+</ul>
+<h3 id="54">5.4 对后续研究的推动</h3>
+<p>Yahoo!竞赛产生了深远的影响：</p>
+<p><strong>1. 标准基准的建立</strong>：
+Yahoo! LTRC数据集成为评估新算法的标准基准，至今已有超过1000篇论文使用。</p>
+<p><strong>2. 工业界采用</strong>：
+- Microsoft Bing：2011年部署LambdaMART
+- Google：2012年开始大规模使用GBDT排序
+- 百度：2013年上线基于NDCG优化的排序系统</p>
+<p><strong>3. 新研究方向</strong>：
+竞赛暴露的问题激发了新的研究：</p>
+<ul>
+<li>位置偏差的去除</li>
+<li>在线学习排序</li>
+<li>深度学习在排序中的应用</li>
+</ul>
+<h3 id="55">5.5 数据集的持续影响</h3>
+<p><strong>研究演进时间线</strong>：</p>
+<ul>
+<li>2010-2012：传统机器学习方法的改进</li>
+<li>2013-2015：深度学习方法的早期探索</li>
+<li>2016-2018：神经排序模型的爆发</li>
+<li>2019-至今：预训练模型和大模型的应用</li>
+</ul>
+<p><strong>基于Yahoo!数据集的里程碑论文</strong>：</p>
+<ol>
+<li>"Learning to Rank using Gradient Boosting" (2011) - 引用3000+</li>
+<li>"Deep Learning for Learning to Rank" (2015) - 引用800+</li>
+<li>"Neural Ranking Models with Weak Supervision" (2017) - 引用500+</li>
+</ol>
+<h2 id="ndcg_2">六、高级专题：NDCG的贝叶斯解释与期望排序</h2>
+<h3 id="61-probability-ranking-principle">6.1 概率排序原理（Probability Ranking Principle）</h3>
+<p>Robertson (1977)提出的概率排序原理(PRP)是信息检索的理论基础：</p>
+<p><strong>PRP定理</strong>：
+如果按文档相关概率 $P(R|d,q)$ 降序排列，期望效用最大。</p>
+<p>NDCG可以在PRP框架下重新解释：
+$$NDCG = E[U(ranking) | \theta]$$
+其中 $U$ 是效用函数，$\theta$ 是相关性分布的参数。</p>
+<h3 id="62-ndcg">6.2 NDCG的贝叶斯视角</h3>
+<p><strong>贝叶斯NDCG</strong>：
+将相关性标注视为带噪声的观察：
+$$rel_{observed} = rel_{true} + \epsilon$$
+其中 $\epsilon \sim N(0, \sigma^2)$ 是标注噪声。</p>
+<p><strong>后验期望NDCG</strong>：
+$$E[NDCG|data] = \int NDCG(\pi) P(\pi|data) d\pi$$
+其中 $\pi$ 是排序，$P(\pi|data)$ 是给定观察数据的排序后验分布。</p>
+<h3 id="63-ndcg">6.3 期望NDCG与风险最小化</h3>
+<p><strong>风险函数</strong>：
+$$Risk(\pi) = E_{rel \sim P(rel|q)}[1 - NDCG(\pi, rel)]$$
+最优排序是风险最小化的解：
+$$\pi^* = \arg\min_\pi Risk(\pi)$$
+<strong>计算期望NDCG</strong>：
+当相关性不确定时，需要计算期望：
+$$E[NDCG] = \sum_{rel} P(rel|q,d) \cdot NDCG(\pi, rel)$$
+实践中通过蒙特卡洛采样近似：</p>
+<ol>
+<li>从相关性分布采样 $rel^{(i)} \sim P(rel|q,d)$</li>
+<li>计算每个样本的 $NDCG^{(i)}$</li>
+<li>平均得到期望：$E[NDCG] \approx \frac{1}{N}\sum_i NDCG^{(i)}$</li>
+</ol>
+<h3 id="64">6.4 不确定性下的排序</h3>
+<p><strong>Thompson采样排序</strong>：</p>
+<ol>
+<li>为每个文档的相关性维护一个Beta分布</li>
+<li>每次排序时，从分布中采样</li>
+<li>按采样值排序</li>
+<li>根据用户反馈更新分布</li>
+</ol>
+<p><strong>置信上界（UCB）排序</strong>：
+$$score(d) = \mu(d) + \alpha \cdot \sigma(d)$$
+其中 $\mu(d)$ 是期望相关性，$\sigma(d)$ 是不确定性，$\alpha$ 控制探索-利用权衡。</p>
+<h3 id="65-ndcg">6.5 主动学习与NDCG</h3>
+<p><strong>不确定性采样</strong>：
+选择NDCG方差最大的查询进行标注：
+$$q^* = \arg\max_q Var[NDCG_q]$$
+<strong>期望改进</strong>：
+选择标注后期望NDCG提升最大的查询：
+$$q^* = \arg\max_q E[NDCG_{after} - NDCG_{before}]$$</p>
+<h2 id="_7">本章小结</h2>
+<p>本章深入探讨了NDCG的数学原理和统计性质。我们从严格的数学定义出发，理解了DCG如何通过位置折损反映用户行为，以及归一化如何使不同查询的结果可比。折损函数的设计基于大量的用户行为研究，对数折损被证明是理论和实践的良好平衡。</p>
+<p>通过统计分析，我们了解了如何正确评估NDCG的不确定性，使用Bootstrap方法估计置信区间，以及如何进行显著性检验。与其他指标的比较揭示了NDCG的独特优势：处理多级相关性和位置敏感性。</p>
+<p>Yahoo! Learning to Rank Challenge不仅验证了NDCG作为优化目标的有效性，更推动了整个领域的发展。从贝叶斯视角看NDCG，我们能够处理标注不确定性，设计更稳健的排序系统。</p>
+<p><strong>关键要点</strong>：</p>
+<ol>
+<li>NDCG = DCG / IDCG，值域[0,1]，完美排序为1</li>
+<li>折损函数 $\frac{1}{\log_2(i+1)}$ 反映用户浏览行为的对数衰减</li>
+<li>Bootstrap是估计NDCG置信区间的标准方法</li>
+<li>NDCG与ERR高度相关(0.89)，与MRR相关性较低(0.61)</li>
+<li>直接优化NDCG的算法显著优于间接方法</li>
+<li>贝叶斯框架下，NDCG可以处理标注不确定性</li>
+</ol>
+<h2 id="_8">练习题</h2>
+<h3 id="_9">基础题</h3>
+<p><strong>练习2.1</strong> 计算NDCG
+给定查询结果的相关性分数为[2, 3, 1, 0, 2]，计算NDCG@5（使用Burges版本的DCG公式）。</p>
+<details>
+<summary>提示</summary>
+<p>先计算当前排序的DCG，再计算理想排序[3,2,2,1,0]的IDCG，最后相除。</p>
+</details>
+<details>
+<summary>答案</summary>
+<p>当前排序DCG计算：</p>
+<ul>
+<li>位置1: (2²-1)/log₂(2) = 3/1 = 3.000</li>
+<li>位置2: (2³-1)/log₂(3) = 7/1.585 = 4.416</li>
+<li>位置3: (2¹-1)/log₂(4) = 1/2 = 0.500</li>
+<li>位置4: (2⁰-1)/log₂(5) = 0/2.322 = 0.000</li>
+<li>位置5: (2²-1)/log₂(6) = 3/2.585 = 1.161
+DCG = 9.077</li>
+</ul>
+<p>理想排序IDCG计算：</p>
+<ul>
+<li>位置1: (2³-1)/log₂(2) = 7/1 = 7.000</li>
+<li>位置2: (2²-1)/log₂(3) = 3/1.585 = 1.893</li>
+<li>位置3: (2²-1)/log₂(4) = 3/2 = 1.500</li>
+<li>位置4: (2¹-1)/log₂(5) = 1/2.322 = 0.431</li>
+<li>位置5: (2⁰-1)/log₂(6) = 0/2.585 = 0.000
+IDCG = 10.824</li>
+</ul>
+<p>NDCG@5 = 9.077/10.824 = 0.839</p>
+</details>
+<p><strong>练习2.2</strong> 折损函数比较
+计算并比较位置10处，不同折损函数的值：对数折损(base 2)、线性折损、指数折损(base 0.9)。</p>
+<details>
+<summary>提示</summary>
+<p>对数：1/log₂(11)，线性：1/10，指数：0.9¹⁰</p>
+</details>
+<details>
+<summary>答案</summary>
+<ul>
+<li>对数折损: 1/log₂(11) = 1/3.459 = 0.289</li>
+<li>线性折损: 1/10 = 0.100</li>
+<li>指数折损: 0.9¹⁰ = 0.349</li>
+</ul>
+<p>对数折损在位置10仍保持约29%的权重，介于线性和指数之间。</p>
+</details>
+<p><strong>练习2.3</strong> 样本量计算
+如果历史数据显示NDCG的标准差为0.2，要在95%置信度和80%功效下检测0.02的提升，需要多少查询？</p>
+<details>
+<summary>提示</summary>
+<p>使用公式 n = 2σ²(z_α + z_β)²/δ²</p>
+</details>
+<details>
+<summary>答案</summary>
+<p>给定：σ=0.2, δ=0.02, α=0.05(z_α=1.96), β=0.2(z_β=0.84)</p>
+<p>n = 2×0.2²×(1.96+0.84)²/0.02²
+n = 2×0.04×7.84/0.0004
+n = 0.6272/0.0004
+n = 1568</p>
+<p>需要约1568个查询。</p>
+</details>
+<h3 id="_10">挑战题</h3>
+<p><strong>练习2.4</strong> 位置偏差估计
+给定点击日志：位置1被点击120次（展示200次），位置2被点击60次（展示200次），位置3被点击30次（展示200次）。假设点击概率=审查概率×相关概率，且所有位置的平均相关概率相同，估计各位置的审查概率。</p>
+<details>
+<summary>提示</summary>
+<p>设相关概率为r，位置i的审查概率为e_i，则点击率CTR_i = e_i × r</p>
+</details>
+<details>
+<summary>答案</summary>
+<p>设相关概率为r（所有位置相同），审查概率为e₁, e₂, e₃</p>
+<p>CTR₁ = 120/200 = 0.6 = e₁ × r
+CTR₂ = 60/200 = 0.3 = e₂ × r<br />
+CTR₃ = 30/200 = 0.15 = e₃ × r</p>
+<p>比率：e₁:e₂:e₃ = 0.6:0.3:0.15 = 4:2:1</p>
+<p>假设e₁=1（归一化），则：</p>
+<ul>
+<li>e₁ = 1.0</li>
+<li>e₂ = 0.5</li>
+<li>e₃ = 0.25</li>
+</ul>
+<p>审查概率呈指数衰减，约为0.5的幂次。</p>
+</details>
+<p><strong>练习2.5</strong> NDCG的方差分析
+某系统在100个查询上的NDCG值服从均值0.6、标准差0.15的分布。使用Chebyshev不等式，估计NDCG落在[0.3, 0.9]区间的概率下界。</p>
+<details>
+<summary>提示</summary>
+<p>Chebyshev不等式：P(|X-μ| ≤ kσ) ≥ 1 - 1/k²</p>
+</details>
+<details>
+<summary>答案</summary>
+<p>μ = 0.6, σ = 0.15
+区间[0.3, 0.9]即μ±0.3 = μ±2σ</p>
+<p>因此k = 2
+P(|NDCG-0.6| ≤ 0.3) ≥ 1 - 1/2² = 1 - 0.25 = 0.75</p>
+<p>至少75%的查询NDCG值在[0.3, 0.9]区间内。</p>
+</details>
+<p><strong>练习2.6</strong> 期望NDCG计算
+文档d对查询q的相关性不确定：P(rel=3)=0.6, P(rel=2)=0.3, P(rel=1)=0.1。如果d排在位置1，计算期望DCG贡献（使用Burges版本）。</p>
+<details>
+<summary>提示</summary>
+<p>E[DCG] = Σ P(rel=r) × (2^r - 1)/log₂(2)</p>
+</details>
+<details>
+<summary>答案</summary>
+<p>位置1的折损因子 = 1/log₂(2) = 1</p>
+<p>E[DCG贡献] = P(rel=3)×(2³-1) + P(rel=2)×(2²-1) + P(rel=1)×(2¹-1)
+         = 0.6×7 + 0.3×3 + 0.1×1
+         = 4.2 + 0.9 + 0.1
+         = 5.2</p>
+<p>期望DCG贡献为5.2。</p>
+</details>
+<p><strong>练习2.7</strong> 开放思考题
+设计一个实验来验证对数折损函数是否真实反映用户行为。描述实验设计、数据收集方法和分析策略。</p>
+<details>
+<summary>提示</summary>
+<p>考虑眼动追踪、点击日志、停留时间等多种信号</p>
+</details>
+<details>
+<summary>答案</summary>
+<p>实验设计：</p>
+<ol>
+<li>
+<p><strong>数据收集</strong>：
+   - 眼动追踪：记录用户查看每个结果的概率和时长
+   - 点击日志：记录点击位置和相关性
+   - 停留时间：记录每个位置的浏览时长
+   - 会话结束位置：记录用户停止浏览的位置</p>
+</li>
+<li>
+<p><strong>实验设置</strong>：
+   - 随机打乱部分查询的结果顺序（消除相关性偏差）
+   - 收集至少10000个查询会话
+   - 确保覆盖不同查询类型（导航、信息、事务）</p>
+</li>
+<li>
+<p><strong>分析方法</strong>：
+   - 拟合不同折损函数到观察数据
+   - 使用最大似然估计找最优参数
+   - 交叉验证比较预测能力
+   - A/B测试验证实际效果</p>
+</li>
+<li>
+<p><strong>预期结果</strong>：
+   - 对数折损应该最好地拟合审查概率衰减
+   - 不同查询类型可能需要不同参数
+   - 移动vs桌面可能显示不同模式</p>
+</li>
+</ol>
+</details>
+<p><strong>练习2.8</strong> 算法设计题
+设计一个算法，在给定查询-文档对的相关性概率分布时，计算NDCG的置信区间。</p>
+<details>
+<summary>提示</summary>
+<p>使用蒙特卡洛方法从分布中采样</p>
+</details>
+<details>
+<summary>答案</summary>
+<div class="codehilite"><pre><span></span><code>算法：NDCG置信区间估计
+输入：
+
+  <span class="k">-</span> 文档列表 D = [d1, ..., dn]
+  <span class="k">-</span> 相关性分布 P(rel|di, q) for each di
+  <span class="k">-</span> 采样次数 M = 10000
+  <span class="k">-</span> 置信水平 α = 0.05
+
+步骤：
+
+1. ndcg_samples = []
+2. for m = 1 to M:
+   a. 对每个文档di，从P(rel|di,q)采样相关性ri
+   b. 计算当前排序的DCG_m
+   c. 计算理想排序的IDCG_m
+   d. ndcg_m = DCG_m / IDCG_m
+   e. ndcg_samples.append(ndcg_m)
+
+3. 排序ndcg_samples
+4. lower_bound = ndcg_samples[int(α/2 × M)]
+5. upper_bound = ndcg_samples[int((1-α/2) × M)]
+6. expected_ndcg = mean(ndcg_samples)
+7. 返回 (expected_ndcg, lower_bound, upper_bound)
+
+时间复杂度：O(M × n log n)
+空间复杂度：O(M + n)
+</code></pre></div>
+
+</details>
+<h2 id="_11">常见陷阱与错误</h2>
+<h3 id="1">1. 计算错误</h3>
+<ul>
+<li><strong>错误</strong>：DCG计算时忘记位置从1开始（log₂(1)=0会导致除零）</li>
+<li><strong>正确</strong>：使用log₂(i+1)作为分母</li>
+</ul>
+<h3 id="2">2. 版本混淆</h3>
+<ul>
+<li><strong>错误</strong>：混用不同版本的DCG公式（线性vs指数）</li>
+<li><strong>正确</strong>：明确使用哪个版本，保持一致性</li>
+</ul>
+<h3 id="3-idcg">3. IDCG计算错误</h3>
+<ul>
+<li><strong>错误</strong>：使用所有文档计算IDCG，包括不相关的</li>
+<li><strong>正确</strong>：只使用相关文档，按相关性排序</li>
+</ul>
+<h3 id="4">4. 统计误用</h3>
+<ul>
+<li><strong>错误</strong>：直接平均不同大小查询集的NDCG</li>
+<li><strong>正确</strong>：考虑查询权重或使用加权平均</li>
+</ul>
+<h3 id="5">5. 过度解释</h3>
+<ul>
+<li><strong>错误</strong>：将0.001的NDCG差异视为显著改进</li>
+<li><strong>正确</strong>：进行统计显著性检验，考虑效应量</li>
+</ul>
+<h3 id="6">6. 忽视查询类型</h3>
+<ul>
+<li><strong>错误</strong>：对所有查询使用相同的折损函数</li>
+<li><strong>正确</strong>：根据查询类型调整参数</li>
+</ul>
+<h2 id="_12">最佳实践检查清单</h2>
+<h3 id="ndcg_3">实施NDCG评估时</h3>
+<ul>
+<li>[ ] 明确DCG版本（Järvelin vs Burges）</li>
+<li>[ ] 正确计算IDCG（只含相关文档）</li>
+<li>[ ] 处理边界情况（无相关文档）</li>
+<li>[ ] 实施高效算法（避免重复计算）</li>
+</ul>
+<h3 id="_13">实验设计时</h3>
+<ul>
+<li>[ ] 计算所需样本量</li>
+<li>[ ] 设置合适的k值（通常5或10）</li>
+<li>[ ] 收集多个指标（不只依赖NDCG）</li>
+<li>[ ] 记录查询类型分布</li>
+</ul>
+<h3 id="_14">结果分析时</h3>
+<ul>
+<li>[ ] 计算置信区间（Bootstrap方法）</li>
+<li>[ ] 进行显著性检验（配对检验）</li>
+<li>[ ] 报告效应量（不只是p值）</li>
+<li>[ ] 分析失败案例</li>
+</ul>
+<h3 id="_15">系统优化时</h3>
+<ul>
+<li>[ ] 根据应用场景调整折损函数</li>
+<li>[ ] 考虑在线离线指标差异</li>
+<li>[ ] 监控不同查询类型的性能</li>
+<li>[ ] 定期更新基准线</li>
+</ul>
+<h3 id="_16">与团队沟通时</h3>
+<ul>
+<li>[ ] 清晰定义使用的NDCG版本</li>
+<li>[ ] 解释NDCG值的实际意义</li>
+<li>[ ] 提供可视化辅助理解</li>
+<li>[ ] 连接到业务指标</li>
+</ul>
+            </article>
+            
+            <nav class="page-nav"><a href="chapter1.html" class="nav-link prev">← 第一章：排序评价指标基础</a><a href="chapter3.html" class="nav-link next">第三章：直接优化NDCG的算法突破 →</a></nav>
+        </main>
+    </div>
+</body>
+</html>

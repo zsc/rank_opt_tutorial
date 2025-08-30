@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>第六章：前沿进展与未来方向</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/highlight.css">
+    <script src="assets/script.js" defer></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$']],
+                processEscapes: false,
+                packages: {'[+]': ['noerrors', 'ams']}
+            },
+            options: {
+                ignoreHtmlClass: 'tex2jax_ignore',
+                processHtmlClass: 'tex2jax_process'
+            },
+            loader: {
+                load: ['[tex]/noerrors', '[tex]/ams']
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h3>目录</h3>
+                <button id="sidebar-toggle" class="sidebar-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+            <div class="sidebar-search">
+                <input type="text" id="sidebar-search-input" placeholder="搜索..." autocomplete="off">
+            </div>
+            <div id="tree-container">
+                <ul class="nav-list"><li class=""><a href="index.html">NDCG@k 优化：从理论到实践的完整指南</a></li><li class=""><a href="chapter1.html">第一章：排序评价指标基础</a></li><li class=""><a href="chapter2.html">第二章：NDCG的深入理解</a></li><li class=""><a href="chapter3.html">第三章：直接优化NDCG的算法突破</a></li><li class=""><a href="chapter4.html">第四章：高级优化方法</a></li><li class=""><a href="chapter5.html">第五章：生产系统的工程实践</a></li><li class="active"><a href="chapter6.html">第六章：前沿进展与未来方向</a></li><li class=""><a href="CLAUDE.html">Untitled</a></li></ul>
+            </div>
+        </nav>
+        
+        <main class="content">
+            <article>
+                <h1 id="_1">第六章：前沿进展与未来方向</h1>
+<h2 id="_2">章节概览</h2>
+<p>本章探讨NDCG优化在大模型时代的最新进展。我们将深入分析预训练语言模型如何革新排序任务，探索强化学习带来的新范式，研究因果推断在消除偏差中的应用，并讨论公平性约束下的优化挑战。通过本章学习，您将掌握最前沿的排序技术，理解大语言模型的排序能力，并能够设计适应未来需求的排序系统。</p>
+<h3 id="_3">学习目标</h3>
+<ul>
+<li>理解预训练语言模型在排序任务中的优势与局限</li>
+<li>掌握强化学习框架下的排序优化方法</li>
+<li>学会运用因果推断技术改进排序质量</li>
+<li>设计满足公平性和多样性要求的排序算法</li>
+<li>评估和利用大语言模型的zero-shot排序能力</li>
+</ul>
+<h2 id="61">6.1 预训练语言模型在排序中的应用</h2>
+<h3 id="611">6.1.1 从传统特征到语义理解</h3>
+<p>传统排序模型依赖手工设计的特征，如BM25、PageRank等。预训练语言模型（PLM）的出现带来了根本性变革：它们能够直接理解查询和文档的语义，无需复杂的特征工程。</p>
+<h4 id="bert-for-ranking">BERT for Ranking的突破</h4>
+<p>2019年，Nogueira和Cho首次将BERT应用于文档排序，在MS MARCO数据集上取得了显著提升。其核心思想是将排序问题转化为文本分类任务：</p>
+<div class="codehilite"><pre><span></span><code><span class="n">输入格式</span><span class="err">：</span><span class="o">[</span><span class="n">CLS</span><span class="o">]</span><span class="w"> </span><span class="n">query</span><span class="w"> </span><span class="o">[</span><span class="n">SEP</span><span class="o">]</span><span class="w"> </span><span class="n">document</span><span class="w"> </span><span class="o">[</span><span class="n">SEP</span><span class="o">]</span>
+<span class="n">输出</span><span class="err">：</span><span class="n">相关性分数</span><span class="err">（</span><span class="n">通过</span><span class="o">[</span><span class="n">CLS</span><span class="o">]</span><span class="w"> </span><span class="n">token的表示计算</span><span class="err">）</span>
+</code></pre></div>
+
+<p>这种方法的优势在于：</p>
+<ol>
+<li><strong>语义匹配</strong>：捕捉查询和文档之间的深层语义关系</li>
+<li><strong>上下文理解</strong>：考虑词汇在不同上下文中的含义变化</li>
+<li><strong>迁移学习</strong>：利用大规模预训练获得的语言知识</li>
+</ol>
+<h4 id="_4">效率挑战与解决方案</h4>
+<p>PLM的计算复杂度是其在生产环境中应用的主要障碍。对于包含n个文档的排序任务，BERT需要O(n)次前向传播，这在大规模系统中是不可接受的。</p>
+<p><strong>双塔架构（Dual-Encoder）</strong></p>
+<p>为了提高效率，研究者提出了双塔架构：</p>
+<ul>
+<li>查询编码器：$f_q(q) \rightarrow \mathbb{R}^d$</li>
+<li>文档编码器：$f_d(d) \rightarrow \mathbb{R}^d$</li>
+<li>相关性分数：$s(q,d) = f_q(q)^T f_d(d)$</li>
+</ul>
+<p>这种架构允许离线预计算文档表示，将在线计算复杂度降至O(1)。</p>
+<p><strong>ColBERT：后期交互的妥协方案</strong></p>
+<p>ColBERT（Contextualized Late Interaction over BERT）在效率和效果之间找到了平衡：</p>
+<p>$$\text{Score}(q,d) = \sum_{i \in q} \max_{j \in d} E_q^i \cdot E_d^j$$
+其中$E_q^i$和$E_d^j$分别是查询和文档的token级别表示。这种设计保留了细粒度的交互信息，同时支持高效的最大内积搜索（MIPS）。</p>
+<h3 id="612">6.1.2 多阶段排序架构</h3>
+<p>现代搜索系统采用多阶段架构来平衡效率和效果：</p>
+<div class="codehilite"><pre><span></span><code>        召回阶段              粗排阶段              精排阶段
+    (Retrieval)          (Ranking)         (Re-ranking)
+         ↓                    ↓                   ↓
+    双塔/BM25            轻量级模型           BERT/T5
+    候选集:10^6          候选集:10^3         候选集:10^2
+</code></pre></div>
+
+<p>每个阶段使用不同复杂度的模型，逐步缩小候选集并提高排序质量。</p>
+<h3 id="613">6.1.3 领域适应与微调策略</h3>
+<p>预训练模型在特定领域的表现往往不如预期，需要针对性的适应策略：</p>
+<p><strong>继续预训练（Continued Pre-training）</strong></p>
+<p>在目标领域的无标注数据上继续进行掩码语言模型训练，使模型适应领域特定的词汇和语言模式。</p>
+<p><strong>对比学习微调</strong></p>
+<p>使用查询-文档对进行对比学习：
+$$\mathcal{L} = -\log \frac{\exp(s(q,d^+)/\tau)}{\exp(s(q,d^+)/\tau) + \sum_{d^- \in \mathcal{N}} \exp(s(q,d^-)/\tau)}$$
+其中$d^+$是相关文档，$\mathcal{N}$是负样本集合，$\tau$是温度参数。</p>
+<h2 id="62">6.2 强化学习在排序优化中的应用</h2>
+<h3 id="621">6.2.1 排序作为序列决策问题</h3>
+<p>强化学习（RL）为排序优化提供了新的视角：将排序过程建模为马尔可夫决策过程（MDP）。</p>
+<p><strong>MDP组件定义</strong></p>
+<ul>
+<li><strong>状态（State）</strong>：已选择的文档列表和剩余候选集</li>
+<li><strong>动作（Action）</strong>：从候选集中选择下一个文档</li>
+<li><strong>奖励（Reward）</strong>：基于用户反馈（点击、停留时间等）</li>
+<li><strong>策略（Policy）</strong>：$\pi(a|s)$ - 给定状态下选择动作的概率</li>
+</ul>
+<p>这种建模方式的优势在于能够：</p>
+<ol>
+<li>直接优化长期用户满意度</li>
+<li>考虑文档之间的依赖关系</li>
+<li>适应动态变化的用户偏好</li>
+</ol>
+<h3 id="622">6.2.2 策略梯度方法</h3>
+<p><strong>REINFORCE算法在排序中的应用</strong></p>
+<p>策略梯度的目标是最大化期望累积奖励：
+$$J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta}[R(\tau)]$$
+其中$\tau$是排序序列，$R(\tau)$是累积奖励。</p>
+<p>梯度估计：
+$$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta}[\nabla_\theta \log \pi_\theta(\tau) \cdot (R(\tau) - b)]$$
+基线$b$用于减少方差，通常选择为平均奖励。</p>
+<p><strong>MDPRank框架</strong></p>
+<p>MDPRank将每个位置的文档选择视为一个时间步：</p>
+<ul>
+<li>在位置$k$，根据前$k-1$个已选文档的状态选择第$k$个文档</li>
+<li>使用NDCG@k的增量作为即时奖励</li>
+<li>通过策略梯度优化选择策略</li>
+</ul>
+<h3 id="623">6.2.3 探索与利用的平衡</h3>
+<p>在线学习环境中，系统需要在展示最优排序（利用）和收集新信息（探索）之间平衡。</p>
+<p><strong>Thompson Sampling for Ranking</strong></p>
+<p>为每个文档维护相关性的后验分布，每次排序时从后验分布中采样：
+$$\theta_d \sim \text{Beta}(\alpha_d, \beta_d)$$
+其中$\alpha_d$和$\beta_d$根据历史点击数据更新。</p>
+<p><strong>Upper Confidence Bound (UCB)</strong></p>
+<p>选择具有最高置信上界的文档：
+$$\text{UCB}_d = \hat{\mu}_d + c\sqrt{\frac{\log t}{n_d}}$$
+其中$\hat{\mu}_d$是估计的相关性，$n_d$是文档被展示的次数，$t$是总时间步。</p>
+<h2 id="63">6.3 因果推断与反事实排序</h2>
+<h3 id="631">6.3.1 位置偏差的因果建模</h3>
+<p>用户点击行为受到多种偏差影响，其中位置偏差最为显著。因果图可以清晰地表示这种关系：</p>
+<div class="codehilite"><pre><span></span><code>    相关性(R) → 点击(C) ← 位置(P)
+         ↘      ↗
+          检查(E)
+</code></pre></div>
+
+<p><strong>倾向性得分（Propensity Score）</strong></p>
+<p>定义位置$k$的检查概率：
+$$p_k = P(\text{Examination}|\text{Position}=k)$$
+无偏的相关性估计：
+$$\hat{r}_d = \frac{1}{n} \sum_{i=1}^n \frac{c_{i,d}}{p_{k_i}}$$
+其中$c_{i,d}$是第$i$次展示的点击指示器，$k_i$是展示位置。</p>
+<h3 id="632">6.3.2 反事实学习框架</h3>
+<p><strong>Inverse Propensity Weighting (IPW)</strong></p>
+<p>使用历史日志数据训练排序模型时，IPW可以纠正选择偏差：
+$$\mathcal{L}_{IPW} = \sum_{(q,d,r) \in \mathcal{D}} \frac{r \cdot \ell(f(q,d), r)}{p(d|q)}$$
+其中$p(d|q)$是日志策略展示文档$d$的概率。</p>
+<p><strong>Doubly Robust估计</strong></p>
+<p>结合直接方法和IPW，提供更稳健的估计：
+$$\hat{R}_{DR} = \hat{R}_{DM} + \frac{1}{n}\sum_{i=1}^n \frac{r_i - \hat{r}_i}{p_i}(a_i - \hat{a}_i)$$
+这种方法在直接模型或倾向性模型之一正确时就能提供无偏估计。</p>
+<h3 id="633">6.3.3 离线评估的挑战</h3>
+<p><strong>分布偏移问题</strong></p>
+<p>训练数据和测试数据的分布差异导致性能评估不准确。解决方案包括：</p>
+<ol>
+<li>重要性采样（Importance Sampling）</li>
+<li>分布鲁棒优化（Distributionally Robust Optimization）</li>
+<li>域适应技术（Domain Adaptation）</li>
+</ol>
+<h2 id="64">6.4 公平性与多样性约束下的优化</h2>
+<h3 id="641">6.4.1 公平性的多维度定义</h3>
+<p>排序系统的公平性涉及多个利益相关者：</p>
+<p><strong>个体公平性（Individual Fairness）</strong>
+相似的项目应该获得相似的排序处理：
+$$|f(d_i) - f(d_j)| \leq L \cdot d_{sim}(d_i, d_j)$$
+<strong>群体公平性（Group Fairness）</strong>
+不同群体的曝光机会应该均衡：
+$$\frac{\text{Exposure}(G_1)}{\text{Exposure}(G_2)} \approx \frac{\text{Merit}(G_1)}{\text{Merit}(G_2)}$$
+<strong>供应商公平性（Producer Fairness）</strong>
+内容生产者获得与其质量成比例的曝光。</p>
+<h3 id="642">6.4.2 多样性优化技术</h3>
+<p><strong>最大边际相关性（MMR）</strong>
+$$\text{MMR} = \arg\max_{d_i \in R \setminus S} [\lambda \cdot \text{Sim}_1(d_i, q) - (1-\lambda) \cdot \max_{d_j \in S} \text{Sim}_2(d_i, d_j)]$$
+平衡相关性和多样性，其中$S$是已选集合，$R$是候选集。</p>
+<p><strong>确定性点过程（DPP）</strong>
+使用DPP建模多样性，选择子集的概率与其行列式成正比：
+$$P(S) \propto \det(L_S)$$
+其中$L$是质量-多样性核矩阵。</p>
+<h3 id="643">6.4.3 约束优化框架</h3>
+<p><strong>拉格朗日方法</strong>
+将公平性约束加入目标函数：
+$$\mathcal{L} = \mathcal{L}_{ranking} + \lambda \cdot \mathcal{L}_{fairness}$$
+<strong>后处理重排序</strong>
+在初始排序基础上，通过整数规划满足约束：
+$$\max_{\pi} \sum_{i=1}^k v_i \cdot \log(1/\pi(i))$$
+$$\text{s.t. } \text{Fairness constraints}$$</p>
+<h2 id="65">6.5 大语言模型的排序能力分析</h2>
+<h3 id="651-llm">6.5.1 LLM的排序机制</h3>
+<p>大语言模型（如GPT-4、Claude）展现出惊人的zero-shot排序能力。其内在机制包括：</p>
+<p><strong>注意力模式分析</strong>
+研究表明，LLM的注意力头会自发学习到类似TF-IDF的匹配模式：</p>
+<div class="codehilite"><pre><span></span><code>Query tokens → Document tokens的注意力权重
+反映了词汇级别的相关性判断
+</code></pre></div>
+
+<p><strong>位置编码的影响</strong>
+LLM的位置编码影响其对文档顺序的感知：</p>
+<ul>
+<li>绝对位置编码：对输入顺序敏感</li>
+<li>相对位置编码：更好的顺序无关性</li>
+<li>RoPE/ALiBi：改进的长文本处理能力</li>
+</ul>
+<h3 id="652-promptfor">6.5.2 Prompt工程for排序</h3>
+<p><strong>Listwise Ranking Prompt</strong></p>
+<div class="codehilite"><pre><span></span><code>给定查询：[查询]
+请将以下文档按相关性排序：
+
+1. [文档1]
+2. [文档2]
+...
+输出格式：按相关性从高到低的文档编号
+</code></pre></div>
+
+<p><strong>Pairwise Comparison Prompt</strong></p>
+<div class="codehilite"><pre><span></span><code>查询：[查询]
+文档A：[文档A]
+文档B：[文档B]
+问题：哪个文档与查询更相关？请解释原因。
+</code></pre></div>
+
+<p><strong>Chain-of-Thought for Ranking</strong></p>
+<div class="codehilite"><pre><span></span><code>任务：对文档进行排序
+步骤1：识别查询的关键意图
+步骤2：评估每个文档的相关维度
+步骤3：综合考虑给出排序
+让我们一步步思考...
+</code></pre></div>
+
+<h3 id="653-llm">6.5.3 LLM排序的优势与局限</h3>
+<p><strong>优势</strong></p>
+<ol>
+<li><strong>零样本泛化</strong>：无需领域特定训练数据</li>
+<li><strong>可解释性</strong>：能够生成排序理由</li>
+<li><strong>多语言支持</strong>：自然处理跨语言排序</li>
+<li><strong>复杂推理</strong>：处理需要常识推理的查询</li>
+</ol>
+<p><strong>局限性</strong></p>
+<ol>
+<li><strong>计算成本</strong>：推理成本远高于传统模型</li>
+<li><strong>延迟问题</strong>：难以满足实时性要求</li>
+<li><strong>一致性</strong>：相同输入可能产生不同输出</li>
+<li><strong>长度限制</strong>：上下文窗口限制候选文档数量</li>
+</ol>
+<p><strong>混合架构设计</strong></p>
+<div class="codehilite"><pre><span></span><code>        第一阶段              第二阶段            第三阶段
+      传统召回(BM25)      神经网络排序         LLM重排序
+         ↓                    ↓                  ↓
+      Top-1000             Top-100            Top-10
+     (&lt;10ms)             (&lt;50ms)           (&lt;500ms)
+</code></pre></div>
+
+<h2 id="prompt-engineering-for-zero-shot-ranking">🎯 高级专题：Prompt Engineering for Zero-shot Ranking</h2>
+<h3 id="_5">背景与动机</h3>
+<p>传统排序模型需要大量标注数据和领域特定训练，而大语言模型的出现使得zero-shot排序成为可能。通过精心设计的提示词，我们可以引导LLM执行高质量的排序任务，无需任何训练。</p>
+<h3 id="_6">核心技术</h3>
+<ol>
+<li><strong>任务分解策略</strong></li>
+</ol>
+<p>将复杂的排序任务分解为LLM更容易处理的子任务：</p>
+<div class="codehilite"><pre><span></span><code>宏观策略：
+
+1. 意图理解 → 2. 相关性评分 → 3. 综合排序
+
+微观实现：
+
+- 步骤1：提取查询的核心需求和隐含意图
+- 步骤2：对每个文档独立评分（1-10分）
+- 步骤3：基于评分和多样性考虑生成最终排序
+</code></pre></div>
+
+<ol start="2">
+<li><strong>上下文学习（In-Context Learning）</strong></li>
+</ol>
+<p>通过少量示例教会LLM排序规则：</p>
+<div class="codehilite"><pre><span></span><code>示例格式：
+查询：[示例查询]
+文档：[示例文档列表]
+排序理由：[解释关键考虑因素]
+最终排序：[排序结果]
+
+现在请对以下内容排序：
+查询：[实际查询]
+文档：[实际文档列表]
+</code></pre></div>
+
+<ol start="3">
+<li><strong>自适应提示模板</strong></li>
+</ol>
+<p>根据任务特性动态调整提示词：</p>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">generate_prompt</span><span class="p">(</span><span class="n">query_type</span><span class="p">,</span> <span class="n">domain</span><span class="p">,</span> <span class="n">constraints</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">query_type</span> <span class="o">==</span> <span class="s2">&quot;navigational&quot;</span><span class="p">:</span>
+        <span class="n">emphasis</span> <span class="o">=</span> <span class="s2">&quot;准确匹配和权威性&quot;</span>
+    <span class="k">elif</span> <span class="n">query_type</span> <span class="o">==</span> <span class="s2">&quot;informational&quot;</span><span class="p">:</span>
+        <span class="n">emphasis</span> <span class="o">=</span> <span class="s2">&quot;内容完整性和相关性&quot;</span>
+    <span class="k">else</span><span class="p">:</span>  <span class="c1"># transactional</span>
+        <span class="n">emphasis</span> <span class="o">=</span> <span class="s2">&quot;功能匹配和用户意图&quot;</span>
+
+    <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;&quot;&quot;</span>
+<span class="s2">    任务：</span><span class="si">{</span><span class="n">domain</span><span class="si">}</span><span class="s2">领域的文档排序</span>
+<span class="s2">    重点考虑：</span><span class="si">{</span><span class="n">emphasis</span><span class="si">}</span>
+<span class="s2">    约束条件：</span><span class="si">{</span><span class="n">constraints</span><span class="si">}</span>
+<span class="s2">    &quot;&quot;&quot;</span>
+</code></pre></div>
+
+<ol start="4">
+<li><strong>思维链（Chain-of-Thought）增强</strong></li>
+</ol>
+<p>引导LLM展示推理过程，提高排序质量：</p>
+<div class="codehilite"><pre><span></span><code>让我逐步分析每个文档：
+
+文档1分析：
+
+- 主题相关性：高（包含所有关键词）
+- 信息完整度：中（缺少具体案例）
+- 时效性：新（2024年发布）
+- 综合得分：8/10
+
+文档2分析：
+...
+
+基于以上分析，最终排序为：...
+</code></pre></div>
+
+<h3 id="_7">实验验证</h3>
+<p>在MS MARCO数据集上的zero-shot性能：</p>
+<p>| 方法 | NDCG@10 | MRR@10 | 推理时间 |</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>NDCG@10</th>
+<th>MRR@10</th>
+<th>推理时间</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BM25</td>
+<td>0.228</td>
+<td>0.219</td>
+<td>5ms</td>
+</tr>
+<tr>
+<td>BERT-base (fine-tuned)</td>
+<td>0.365</td>
+<td>0.359</td>
+<td>48ms</td>
+</tr>
+<tr>
+<td>GPT-3.5 (zero-shot)</td>
+<td>0.312</td>
+<td>0.305</td>
+<td>420ms</td>
+</tr>
+<tr>
+<td>GPT-4 (few-shot)</td>
+<td>0.347</td>
+<td>0.341</td>
+<td>850ms</td>
+</tr>
+<tr>
+<td>Claude-3 (CoT)</td>
+<td>0.351</td>
+<td>0.344</td>
+<td>780ms</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_8">关键发现</h3>
+<ol>
+<li><strong>规模效应</strong>：模型参数量与zero-shot排序性能呈正相关</li>
+<li><strong>提示敏感性</strong>：微小的提示词变化可能导致显著的性能差异</li>
+<li><strong>领域迁移</strong>：在通用领域表现良好的提示词可能在特定领域失效</li>
+<li><strong>计算权衡</strong>：性能提升的边际收益递减，需要权衡成本</li>
+</ol>
+<h3 id="_9">未来研究方向</h3>
+<ol>
+<li><strong>自动提示优化</strong>：使用强化学习自动搜索最优提示词</li>
+<li><strong>提示压缩</strong>：减少提示词长度while保持性能</li>
+<li><strong>多模态排序</strong>：结合文本、图像、视频的统一排序框架</li>
+<li><strong>个性化提示</strong>：根据用户历史自适应调整提示策略</li>
+</ol>
+<h2 id="_10">本章小结</h2>
+<p>本章深入探讨了NDCG优化在大模型时代的前沿进展。我们学习了：</p>
+<h3 id="_11">关键概念回顾</h3>
+<ol>
+<li><strong>预训练语言模型</strong>：通过BERT等模型实现语义理解，采用多阶段架构平衡效率和效果</li>
+<li><strong>强化学习框架</strong>：将排序建模为序列决策，通过策略梯度直接优化用户满意度</li>
+<li><strong>因果推断技术</strong>：使用倾向性得分和反事实学习消除位置偏差</li>
+<li><strong>公平性约束</strong>：在个体、群体和供应商多个维度实现公平</li>
+<li><strong>大语言模型能力</strong>：利用zero-shot和few-shot学习实现无需训练的高质量排序</li>
+</ol>
+<h3 id="_12">关键公式总结</h3>
+<ol>
+<li>
+<p><strong>ColBERT交互分数</strong>：
+$$\text{Score}(q,d) = \sum_{i \in q} \max_{j \in d} E_q^i \cdot E_d^j$$</p>
+</li>
+<li>
+<p><strong>策略梯度估计</strong>：
+$$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta}[\nabla_\theta \log \pi_\theta(\tau) \cdot (R(\tau) - b)]$$</p>
+</li>
+<li>
+<p><strong>逆倾向性加权</strong>：
+$$\mathcal{L}_{IPW} = \sum_{(q,d,r) \in \mathcal{D}} \frac{r \cdot \ell(f(q,d), r)}{p(d|q)}$$</p>
+</li>
+<li>
+<p><strong>最大边际相关性</strong>：
+$$\text{MMR} = \arg\max_{d_i} [\lambda \cdot \text{Rel}(d_i) - (1-\lambda) \cdot \max_{d_j \in S} \text{Sim}(d_i, d_j)]$$</p>
+</li>
+</ol>
+<h3 id="_13">实践要点</h3>
+<ul>
+<li>预训练模型需要领域适应才能发挥最佳性能</li>
+<li>强化学习适合优化长期指标但需要充分探索</li>
+<li>因果方法能有效处理偏差但需要准确的倾向性估计</li>
+<li>公平性优化often涉及效率和公平的权衡</li>
+<li>LLM适合高价值查询的精细排序但成本较高</li>
+</ul>
+<h2 id="_14">练习题</h2>
+<h3 id="_15">基础题</h3>
+<p><strong>练习 6.1：BERT排序的复杂度分析</strong>
+假设有n个文档需要排序，每个文档平均长度为m个token，BERT模型有L层，隐藏维度为d。计算：</p>
+<ol>
+<li>交叉编码器（Cross-encoder）的时间复杂度</li>
+<li>双塔模型（Bi-encoder）的时间复杂度</li>
+<li>ColBERT的时间和空间复杂度</li>
+</ol>
+<p><em>Hint: 考虑自注意力机制的复杂度为O(序列长度²)</em></p>
+<details>
+<summary>参考答案</summary>
+<ol>
+<li>
+<p><strong>交叉编码器复杂度</strong>：
+   - 每个查询-文档对需要一次BERT前向传播
+   - 单次前向传播：O(L × m² × d)（自注意力主导）
+   - 总复杂度：O(n × L × m² × d)</p>
+</li>
+<li>
+<p><strong>双塔模型复杂度</strong>：
+   - 查询编码：O(L × q² × d)，其中q是查询长度
+   - 文档编码（可预计算）：O(n × L × m² × d)
+   - 在线计算：O(n × d)（内积计算）
+   - 总在线复杂度：O(L × q² × d + n × d)</p>
+</li>
+<li>
+<p><strong>ColBERT复杂度</strong>：
+   - 时间复杂度：</p>
+<ul>
+<li>编码阶段：O(L × q² × d) + O(n × L × m² × d)</li>
+<li>交互阶段：O(n × q × m × d)</li>
+<li>空间复杂度：O(n × m × d)（存储所有token表示）</li>
+</ul>
+</li>
+</ol>
+<p>关键洞察：双塔模型通过预计算大幅降低在线延迟，ColBERT在保持效率的同时保留了细粒度交互。</p>
+</details>
+<p><strong>练习 6.2：强化学习排序的奖励设计</strong>
+设计一个奖励函数，同时考虑：</p>
+<ol>
+<li>点击率（CTR）</li>
+<li>停留时间（Dwell time）</li>
+<li>跳过率（Skip rate）</li>
+</ol>
+<p>要求奖励函数满足：奖励值在[-1, 1]区间，且能平衡短期和长期收益。</p>
+<p><em>Hint: 考虑使用加权组合和归一化</em></p>
+<details>
+<summary>参考答案</summary>
+<p>综合奖励函数设计：
+$$r = \alpha \cdot r_{click} + \beta \cdot r_{dwell} + \gamma \cdot r_{skip}$$
+其中：</p>
+<ul>
+<li>$r_{click} = 2 \times \text{CTR} - 1$（将[0,1]映射到[-1,1]）</li>
+<li>$r_{dwell} = \tanh(\frac{t_{dwell}}{t_{median}}) $（使用tanh进行平滑归一化）</li>
+<li>$r_{skip} = -\text{skip_rate}$（跳过是负面信号）</li>
+</ul>
+<p>参数设置建议：</p>
+<ul>
+<li>$\alpha = 0.3$（点击是明确的正面信号）</li>
+<li>$\beta = 0.5$（停留时间反映内容质量）</li>
+<li>$\gamma = 0.2$（跳过率作为辅助信号）</li>
+</ul>
+<p>满足约束：$\alpha + \beta + |\gamma| = 1$</p>
+<p>时间折扣因子：
+$$R = \sum_{t=0}^T \gamma^t r_t$$
+其中$\gamma \in (0.9, 0.99)$平衡短期和长期收益。</p>
+</details>
+<p><strong>练习 6.3：因果推断的倾向性估计</strong>
+给定历史展示数据：</p>
+<ul>
+<li>位置1展示1000次，点击200次</li>
+<li>位置2展示800次，点击120次  </li>
+<li>位置3展示600次，点击60次</li>
+</ul>
+<p>估计各位置的检查概率（examination probability），假设真实相关性相同。</p>
+<p><em>Hint: 使用EM算法或矩估计</em></p>
+<details>
+<summary>参考答案</summary>
+<p>假设点击 = 相关性 × 检查概率，即：$c = r \times e$</p>
+<p>由于假设真实相关性相同，设为$r$，则：</p>
+<ul>
+<li>位置1：$0.2 = r \times e_1$</li>
+<li>位置2：$0.15 = r \times e_2$</li>
+<li>位置3：$0.1 = r \times e_3$</li>
+</ul>
+<p>检查概率的相对值：</p>
+<ul>
+<li>$e_1 : e_2 : e_3 = 0.2 : 0.15 : 0.1 = 4 : 3 : 2$</li>
+</ul>
+<p>归一化（假设位置1的检查概率为1）：</p>
+<ul>
+<li>$e_1 = 1.0$</li>
+<li>$e_2 = 0.75$</li>
+<li>$e_3 = 0.5$</li>
+</ul>
+<p>真实相关性估计：
+$r = 0.2 / 1.0 = 0.2$</p>
+<p>验证：</p>
+<ul>
+<li>位置2：$0.2 \times 0.75 = 0.15$ ✓</li>
+<li>位置3：$0.2 \times 0.5 = 0.1$ ✓</li>
+</ul>
+</details>
+<h3 id="_16">挑战题</h3>
+<p><strong>练习 6.4：多目标排序优化</strong>
+设计一个算法，同时优化NDCG@10和多样性指标。要求：</p>
+<ol>
+<li>形式化定义组合目标函数</li>
+<li>提出一个贪心算法</li>
+<li>分析算法的近似比</li>
+</ol>
+<p><em>Hint: 考虑子模函数的性质</em></p>
+<details>
+<summary>参考答案</summary>
+<ol>
+<li><strong>组合目标函数</strong></li>
+</ol>
+<p>定义目标函数：
+$$f(S) = \lambda \cdot \text{NDCG}(S) + (1-\lambda) \cdot \text{Diversity}(S)$$
+其中多样性使用类别覆盖度：
+$$\text{Diversity}(S) = \frac{|\bigcup_{d \in S} \text{categories}(d)|}{|\text{all_categories}|}$$</p>
+<ol start="2">
+<li><strong>贪心算法</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="n">Algorithm</span><span class="o">:</span><span class="w"> </span><span class="n">Greedy</span><span class="w"> </span><span class="n">Diverse</span><span class="w"> </span><span class="n">Ranking</span>
+<span class="n">Input</span><span class="o">:</span><span class="w"> </span><span class="err">候选集</span><span class="n">D</span><span class="o">,</span><span class="w"> </span><span class="err">参数λ</span><span class="o">,</span><span class="w"> </span><span class="n">k</span>
+<span class="n">Output</span><span class="o">:</span><span class="w"> </span><span class="err">排序列表</span><span class="n">S</span>
+
+<span class="n">S</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="err">∅</span>
+<span class="n">covered_categories</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="err">∅</span>
+<span class="k">for</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="n">to</span><span class="w"> </span><span class="n">k</span><span class="o">:</span>
+<span class="w">    </span><span class="n">best_score</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="o">-</span><span class="err">∞</span>
+<span class="w">    </span><span class="n">best_doc</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="kc">null</span>
+
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="n">d</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">D</span><span class="w"> </span><span class="o">\</span><span class="w"> </span><span class="n">S</span><span class="o">:</span>
+<span class="w">        </span><span class="err">#</span><span class="w"> </span><span class="err">计算</span><span class="n">NDCG增益</span>
+<span class="w">        </span><span class="n">ndcg_gain</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">NDCG</span><span class="o">(</span><span class="n">S</span><span class="w"> </span><span class="err">∪</span><span class="w"> </span><span class="o">{</span><span class="n">d</span><span class="o">})</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">NDCG</span><span class="o">(</span><span class="n">S</span><span class="o">)</span>
+
+<span class="w">        </span><span class="err">#</span><span class="w"> </span><span class="err">计算多样性增益</span>
+<span class="w">        </span><span class="n">new_cats</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">categories</span><span class="o">(</span><span class="n">d</span><span class="o">)</span><span class="w"> </span><span class="o">\</span><span class="w"> </span><span class="n">covered_categories</span>
+<span class="w">        </span><span class="n">div_gain</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">|</span><span class="n">new_cats</span><span class="o">|</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="o">|</span><span class="n">all_categories</span><span class="o">|</span>
+
+<span class="w">        </span><span class="err">#</span><span class="w"> </span><span class="err">组合得分</span>
+<span class="w">        </span><span class="n">score</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="err">λ</span><span class="w"> </span><span class="err">×</span><span class="w"> </span><span class="n">ndcg_gain</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="o">(</span><span class="mi">1</span><span class="o">-</span><span class="err">λ</span><span class="o">)</span><span class="w"> </span><span class="err">×</span><span class="w"> </span><span class="n">div_gain</span>
+
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="n">score</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">best_score</span><span class="o">:</span>
+<span class="w">            </span><span class="n">best_score</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="n">score</span>
+<span class="w">            </span><span class="n">best_doc</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="n">d</span>
+
+<span class="w">    </span><span class="n">S</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="n">S</span><span class="w"> </span><span class="err">∪</span><span class="w"> </span><span class="o">{</span><span class="n">best_doc</span><span class="o">}</span>
+<span class="w">    </span><span class="n">covered_categories</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="n">covered_categories</span><span class="w"> </span><span class="err">∪</span><span class="w"> </span><span class="n">categories</span><span class="o">(</span><span class="n">best_doc</span><span class="o">)</span>
+
+<span class="k">return</span><span class="w"> </span><span class="n">S</span>
+</code></pre></div>
+
+<ol start="3">
+<li><strong>近似比分析</strong></li>
+</ol>
+<p>多样性函数是单调子模函数，贪心算法保证：
+$$f(S_{greedy}) \geq (1 - 1/e) \cdot f(S_{opt})$$
+对于NDCG部分，在最坏情况下无近似保证，但实践中表现良好。</p>
+<p>组合目标的近似比：
+$$f(S_{greedy}) \geq (1-\lambda)(1-1/e) \cdot f(S_{opt})$$
+当λ=0.5时，近似比约为0.316。</p>
+</details>
+<p><strong>练习 6.5：LLM排序的一致性分析</strong>
+设计实验评估LLM排序的一致性：</p>
+<ol>
+<li>定义一致性指标</li>
+<li>设计消融实验</li>
+<li>提出改进方案</li>
+</ol>
+<p><em>Hint: 考虑Kendall's τ相关系数</em></p>
+<details>
+<summary>参考答案</summary>
+<ol>
+<li><strong>一致性指标定义</strong></li>
+</ol>
+<p>使用三个层次的指标：</p>
+<p>a) <strong>自一致性</strong>（Self-consistency）：
+$$\text{SC} = \frac{1}{n(n-1)/2} \sum_{i&lt;j} \tau(R_i, R_j)$$
+其中$R_i$是第i次运行的排序结果，τ是Kendall相关系数。</p>
+<p>b) <strong>顺序稳定性</strong>（Order stability）：
+$$\text{OS} = P(\text{top-k items相同})$$
+c) <strong>得分方差</strong>（Score variance）：
+$$\text{SV} = \mathbb{E}[\text{Var}(s_d)]$$
+其中$s_d$是文档d在多次运行中的得分。</p>
+<ol start="2">
+<li><strong>消融实验设计</strong></li>
+</ol>
+<p>控制变量实验：</p>
+<ul>
+<li><strong>温度参数</strong>：T ∈ {0, 0.3, 0.7, 1.0}</li>
+<li><strong>提示词变体</strong>：同义词替换、句式变化</li>
+<li><strong>文档顺序</strong>：随机打乱输入顺序</li>
+<li><strong>few-shot示例</strong>：0, 1, 3, 5个示例</li>
+</ul>
+<p>实验矩阵：
+| 实验组 | 温度 | 提示词 | 文档顺序 | 示例数 |</p>
+<table>
+<thead>
+<tr>
+<th>实验组</th>
+<th>温度</th>
+<th>提示词</th>
+<th>文档顺序</th>
+<th>示例数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>基线</td>
+<td>0.7</td>
+<td>原始</td>
+<td>固定</td>
+<td>0</td>
+</tr>
+<tr>
+<td>低温</td>
+<td>0.0</td>
+<td>原始</td>
+<td>固定</td>
+<td>0</td>
+</tr>
+<tr>
+<td>顺序随机</td>
+<td>0.7</td>
+<td>原始</td>
+<td>随机</td>
+<td>0</td>
+</tr>
+<tr>
+<td>few-shot</td>
+<td>0.7</td>
+<td>原始</td>
+<td>固定</td>
+<td>3</td>
+</tr>
+</tbody>
+</table>
+<ol start="3">
+<li><strong>改进方案</strong></li>
+</ol>
+<p>a) <strong>集成方法</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">ensemble_ranking</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">docs</span><span class="p">,</span> <span class="n">n_runs</span><span class="o">=</span><span class="mi">5</span><span class="p">):</span>
+    <span class="n">rankings</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_runs</span><span class="p">):</span>
+        <span class="n">rank</span> <span class="o">=</span> <span class="n">llm_rank</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">docs</span><span class="p">)</span>
+        <span class="n">rankings</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">rank</span><span class="p">)</span>
+
+    <span class="c1"># Borda count聚合</span>
+    <span class="n">scores</span> <span class="o">=</span> <span class="n">defaultdict</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">rank</span> <span class="ow">in</span> <span class="n">rankings</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">pos</span><span class="p">,</span> <span class="n">doc</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">rank</span><span class="p">):</span>
+            <span class="n">scores</span><span class="p">[</span><span class="n">doc</span><span class="p">]</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">docs</span><span class="p">)</span> <span class="o">-</span> <span class="n">pos</span>
+
+    <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">docs</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">d</span><span class="p">:</span> <span class="n">scores</span><span class="p">[</span><span class="n">d</span><span class="p">],</span> <span class="n">reverse</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+
+<p>b) <strong>自洽性强化</strong>：</p>
+<div class="codehilite"><pre><span></span><code>提示词增强：
+&quot;请给出排序结果。注意：相同的查询应该产生相同的排序。
+请基于以下固定规则进行排序：
+
+1. 精确匹配优先
+2. 语义相关性次之
+3. 时效性作为补充&quot;
+</code></pre></div>
+
+<p>c) <strong>锚定策略</strong>：
+先让LLM识别最相关和最不相关的文档作为锚点，然后相对排序其他文档。</p>
+<p>实验结果预期：</p>
+<ul>
+<li>温度=0时SC提升约30%</li>
+<li>few-shot示例SC提升约20%</li>
+<li>集成方法SC达到0.85+</li>
+</ul>
+</details>
+<p><strong>练习 6.6：公平性约束的在线学习</strong>
+设计一个在线学习算法，在保证群体公平性的同时最大化NDCG。要求：</p>
+<ol>
+<li>定义遗憾界（regret bound）</li>
+<li>处理冷启动问题</li>
+<li>适应分布漂移</li>
+</ol>
+<p><em>Hint: 使用contextual bandit框架</em></p>
+<details>
+<summary>参考答案</summary>
+<ol>
+<li><strong>算法框架</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="n">Algorithm</span><span class="o">:</span><span class="w"> </span><span class="n">Fair</span><span class="w"> </span><span class="n">Online</span><span class="w"> </span><span class="n">Learning</span><span class="w"> </span><span class="n">to</span><span class="w"> </span><span class="n">Rank</span>
+<span class="n">Parameters</span><span class="o">:</span><span class="w"> </span>
+
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="err">α</span><span class="o">:</span><span class="w"> </span><span class="err">探索参数</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="err">β</span><span class="o">:</span><span class="w"> </span><span class="err">公平性权重</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">G</span><span class="o">:</span><span class="w"> </span><span class="err">群体集合</span>
+
+<span class="n">Initialize</span><span class="o">:</span>
+
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="err">θ</span><span class="n">_g</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">all</span><span class="w"> </span><span class="n">g</span><span class="w"> </span><span class="err">∈</span><span class="w"> </span><span class="n">G</span><span class="w"> </span><span class="o">(</span><span class="err">群体参数</span><span class="o">)</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">n_g</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">(</span><span class="err">群体展示次数</span><span class="o">)</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">r_g</span><span class="w"> </span><span class="err">←</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">(</span><span class="err">群体累积奖励</span><span class="o">)</span>
+
+<span class="n">For</span><span class="w"> </span><span class="k">each</span><span class="w"> </span><span class="n">query</span><span class="w"> </span><span class="n">q</span><span class="o">:</span>
+
+<span class="w">  </span><span class="mi">1</span><span class="o">.</span><span class="w"> </span><span class="err">获取候选文档</span><span class="n">D和群体标签</span>
+
+<span class="w">  </span><span class="mi">2</span><span class="o">.</span><span class="w"> </span><span class="err">计算</span><span class="n">UCB分数</span><span class="err">：</span>
+<span class="w">     </span><span class="n">UCB_d</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="err">μ</span><span class="n">_d</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="err">α√</span><span class="o">(</span><span class="n">log</span><span class="w"> </span><span class="n">t</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">n_d</span><span class="o">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="err">β·</span><span class="n">Fair_d</span>
+
+<span class="w">     </span><span class="err">其中</span><span class="n">Fair_d</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">max</span><span class="o">(</span><span class="mi">0</span><span class="o">,</span><span class="w"> </span><span class="n">target_exposure_g</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">atual_exposure_g</span><span class="o">)</span>
+
+<span class="w">  </span><span class="mi">3</span><span class="o">.</span><span class="w"> </span><span class="err">选择</span><span class="n">top</span><span class="o">-</span><span class="n">k文档基于UCB分数</span>
+
+<span class="w">  </span><span class="mi">4</span><span class="o">.</span><span class="w"> </span><span class="err">观察用户反馈，更新参数：</span>
+<span class="w">     </span><span class="o">-</span><span class="w"> </span><span class="err">使用梯度下降更新θ</span><span class="n">_g</span>
+<span class="w">     </span><span class="o">-</span><span class="w"> </span><span class="err">更新展示计数</span><span class="n">n_g</span>
+<span class="w">     </span><span class="o">-</span><span class="w"> </span><span class="err">更新奖励估计</span><span class="n">r_g</span>
+</code></pre></div>
+
+<ol start="2">
+<li><strong>遗憾界分析</strong></li>
+</ol>
+<p>定义遗憾：
+$$R(T) = \sum_{t=1}^T [\text{NDCG}^*(q_t) - \text{NDCG}(a_t)]$$
+在公平性约束下，遗憾界：
+$$R(T) \leq O(\sqrt{T \cdot |G| \cdot \log T}) + \beta T \cdot \Delta_{fair}$$</p>
+<p>其中$\Delta_{fair}$是公平性约束导致的次优性gap。</p>
+<ol start="3">
+<li><strong>冷启动处理</strong></li>
+</ol>
+<p>使用Thompson Sampling with Prior：</p>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">cold_start_prior</span><span class="p">(</span><span class="n">group</span><span class="p">):</span>
+    <span class="c1"># 基于群体元信息设置先验</span>
+    <span class="k">if</span> <span class="n">group</span><span class="o">.</span><span class="n">is_minority</span><span class="p">:</span>
+        <span class="c1"># 乐观先验，鼓励探索</span>
+        <span class="k">return</span> <span class="n">Beta</span><span class="p">(</span><span class="n">α</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">β</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="c1"># 中性先验</span>
+        <span class="k">return</span> <span class="n">Beta</span><span class="p">(</span><span class="n">α</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">β</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+
+<span class="k">def</span> <span class="nf">sample_relevance</span><span class="p">(</span><span class="n">doc</span><span class="p">,</span> <span class="n">group</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">doc</span><span class="o">.</span><span class="n">impressions</span> <span class="o">&lt;</span> <span class="n">threshold</span><span class="p">:</span>
+        <span class="c1"># 冷启动：从先验采样</span>
+        <span class="n">prior</span> <span class="o">=</span> <span class="n">cold_start_prior</span><span class="p">(</span><span class="n">group</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">prior</span><span class="o">.</span><span class="n">sample</span><span class="p">()</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="c1"># 温启动：从后验采样</span>
+        <span class="k">return</span> <span class="n">posterior</span><span class="p">[</span><span class="n">doc</span><span class="p">]</span><span class="o">.</span><span class="n">sample</span><span class="p">()</span>
+</code></pre></div>
+
+<ol start="4">
+<li><strong>分布漂移适应</strong></li>
+</ol>
+<p>使用滑动窗口和变化检测：</p>
+<div class="codehilite"><pre><span></span><code><span class="k">class</span> <span class="nc">DriftAdapter</span><span class="p">:</span>
+    <span class="k">def</span> <span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">window_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">window</span> <span class="o">=</span> <span class="n">deque</span><span class="p">(</span><span class="n">maxlen</span><span class="o">=</span><span class="n">window_size</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">baseline_stats</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="k">def</span> <span class="nf">detect_drift</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">new_data</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">window</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">new_data</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">window</span><span class="p">)</span> <span class="o">==</span> <span class="n">window_size</span><span class="p">:</span>
+            <span class="n">current_stats</span> <span class="o">=</span> <span class="n">compute_stats</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">window</span><span class="p">)</span>
+
+            <span class="c1"># KL散度检测分布变化</span>
+            <span class="n">kl_div</span> <span class="o">=</span> <span class="n">KL</span><span class="p">(</span><span class="n">baseline_stats</span><span class="p">,</span> <span class="n">current_stats</span><span class="p">)</span>
+
+            <span class="k">if</span> <span class="n">kl_div</span> <span class="o">&gt;</span> <span class="n">threshold</span><span class="p">:</span>
+                <span class="c1"># 检测到漂移，重置模型</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">reset_model</span><span class="p">()</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">baseline_stats</span> <span class="o">=</span> <span class="n">current_stats</span>
+
+    <span class="k">def</span> <span class="nf">reset_model</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="c1"># 保留部分知识，加快重新学习</span>
+        <span class="k">global</span> <span class="n">θ_g</span>
+        <span class="n">θ_g</span> <span class="o">=</span> <span class="n">θ_g</span> <span class="o">*</span> <span class="n">decay_factor</span>
+</code></pre></div>
+
+<p><strong>关键洞察</strong>：</p>
+<ul>
+<li>公平性约束会增加探索需求</li>
+<li>冷启动时使用乐观初始化促进少数群体曝光</li>
+<li>分布漂移需要在保留知识和适应新分布间平衡</li>
+</ul>
+</details>
+<p><strong>练习 6.7：神经架构搜索for排序模型</strong>
+使用NAS技术自动设计排序模型架构。设计搜索空间和搜索策略。</p>
+<p><em>Hint: 考虑DARTS或ENAS方法</em></p>
+<details>
+<summary>参考答案</summary>
+<ol>
+<li><strong>搜索空间定义</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="n">search_space</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s1">&#39;embedding&#39;</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s1">&#39;type&#39;</span><span class="p">:</span> <span class="p">[</span><span class="s1">&#39;dense&#39;</span><span class="p">,</span> <span class="s1">&#39;sparse&#39;</span><span class="p">,</span> <span class="s1">&#39;hybrid&#39;</span><span class="p">],</span>
+        <span class="s1">&#39;dim&#39;</span><span class="p">:</span> <span class="p">[</span><span class="mi">128</span><span class="p">,</span> <span class="mi">256</span><span class="p">,</span> <span class="mi">512</span><span class="p">],</span>
+        <span class="s1">&#39;activation&#39;</span><span class="p">:</span> <span class="p">[</span><span class="s1">&#39;relu&#39;</span><span class="p">,</span> <span class="s1">&#39;gelu&#39;</span><span class="p">,</span> <span class="s1">&#39;swish&#39;</span><span class="p">]</span>
+    <span class="p">},</span>
+    <span class="s1">&#39;interaction&#39;</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s1">&#39;type&#39;</span><span class="p">:</span> <span class="p">[</span><span class="s1">&#39;concat&#39;</span><span class="p">,</span> <span class="s1">&#39;hadamard&#39;</span><span class="p">,</span> <span class="s1">&#39;attention&#39;</span><span class="p">],</span>
+        <span class="s1">&#39;layers&#39;</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span>
+        <span class="s1">&#39;hidden_dim&#39;</span><span class="p">:</span> <span class="p">[</span><span class="mi">256</span><span class="p">,</span> <span class="mi">512</span><span class="p">,</span> <span class="mi">1024</span><span class="p">]</span>
+    <span class="p">},</span>
+    <span class="s1">&#39;aggregation&#39;</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s1">&#39;type&#39;</span><span class="p">:</span> <span class="p">[</span><span class="s1">&#39;mean&#39;</span><span class="p">,</span> <span class="s1">&#39;max&#39;</span><span class="p">,</span> <span class="s1">&#39;attention_weighted&#39;</span><span class="p">],</span>
+        <span class="s1">&#39;dropout&#39;</span><span class="p">:</span> <span class="p">[</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">]</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<ol start="2">
+<li><strong>超网络设计</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">class</span> <span class="nc">SuperNet</span><span class="p">(</span><span class="n">nn</span><span class="o">.</span><span class="n">Module</span><span class="p">):</span>
+    <span class="k">def</span> <span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="c1"># 构建所有可能的操作</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">embeddings</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">ModuleDict</span><span class="p">({</span>
+            <span class="s1">&#39;dense&#39;</span><span class="p">:</span> <span class="n">DenseEmbedding</span><span class="p">(),</span>
+            <span class="s1">&#39;sparse&#39;</span><span class="p">:</span> <span class="n">SparseEmbedding</span><span class="p">(),</span>
+            <span class="s1">&#39;hybrid&#39;</span><span class="p">:</span> <span class="n">HybridEmbedding</span><span class="p">()</span>
+        <span class="p">})</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">interactions</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">ModuleList</span><span class="p">([</span>
+            <span class="n">InteractionLayer</span><span class="p">(</span><span class="nb">type</span><span class="p">)</span> 
+            <span class="k">for</span> <span class="nb">type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">&#39;concat&#39;</span><span class="p">,</span> <span class="s1">&#39;hadamard&#39;</span><span class="p">,</span> <span class="s1">&#39;attention&#39;</span><span class="p">]</span>
+        <span class="p">])</span>
+
+        <span class="c1"># 架构参数（可学习）</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">arch_params</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">Parameter</span><span class="p">(</span>
+            <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">search_space</span><span class="p">))</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span> <span class="nf">forward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">query</span><span class="p">,</span> <span class="n">doc</span><span class="p">,</span> <span class="n">arch_weights</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">arch_weights</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># 使用Gumbel-Softmax采样</span>
+            <span class="n">arch_weights</span> <span class="o">=</span> <span class="n">F</span><span class="o">.</span><span class="n">gumbel_softmax</span><span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">arch_params</span><span class="p">,</span> <span class="n">tau</span><span class="o">=</span><span class="n">temperature</span>
+            <span class="p">)</span>
+
+        <span class="c1"># 根据架构权重组合操作</span>
+        <span class="n">embed</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span>
+            <span class="n">w</span> <span class="o">*</span> <span class="n">emb</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">doc</span><span class="p">)</span> 
+            <span class="k">for</span> <span class="n">w</span><span class="p">,</span> <span class="n">emb</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">arch_weights</span><span class="p">[:</span><span class="mi">3</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">embeddings</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+        <span class="p">)</span>
+
+        <span class="c1"># ... 类似处理interaction和aggregation</span>
+
+        <span class="k">return</span> <span class="n">score</span>
+</code></pre></div>
+
+<ol start="3">
+<li><strong>搜索策略（DARTS）</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">search_architecture</span><span class="p">(</span><span class="n">train_data</span><span class="p">,</span> <span class="n">val_data</span><span class="p">,</span> <span class="n">epochs</span><span class="o">=</span><span class="mi">50</span><span class="p">):</span>
+    <span class="n">supernet</span> <span class="o">=</span> <span class="n">SuperNet</span><span class="p">()</span>
+
+    <span class="c1"># 双层优化</span>
+    <span class="n">arch_optimizer</span> <span class="o">=</span> <span class="n">optim</span><span class="o">.</span><span class="n">Adam</span><span class="p">(</span>
+        <span class="p">[</span><span class="n">supernet</span><span class="o">.</span><span class="n">arch_params</span><span class="p">],</span> <span class="n">lr</span><span class="o">=</span><span class="mf">3e-4</span>
+    <span class="p">)</span>
+    <span class="n">weight_optimizer</span> <span class="o">=</span> <span class="n">optim</span><span class="o">.</span><span class="n">Adam</span><span class="p">(</span>
+        <span class="n">supernet</span><span class="o">.</span><span class="n">parameters</span><span class="p">(),</span> <span class="n">lr</span><span class="o">=</span><span class="mf">1e-3</span>
+    <span class="p">)</span>
+
+    <span class="k">for</span> <span class="n">epoch</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">epochs</span><span class="p">):</span>
+        <span class="c1"># 步骤1：更新网络权重（固定架构）</span>
+        <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">train_data</span><span class="p">:</span>
+            <span class="n">loss</span> <span class="o">=</span> <span class="n">compute_loss</span><span class="p">(</span><span class="n">supernet</span><span class="p">,</span> <span class="n">batch</span><span class="p">)</span>
+            <span class="n">weight_optimizer</span><span class="o">.</span><span class="n">zero_grad</span><span class="p">()</span>
+            <span class="n">loss</span><span class="o">.</span><span class="n">backward</span><span class="p">()</span>
+            <span class="n">weight_optimizer</span><span class="o">.</span><span class="n">step</span><span class="p">()</span>
+
+        <span class="c1"># 步骤2：更新架构参数（固定权重）</span>
+        <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">val_data</span><span class="p">:</span>
+            <span class="n">loss</span> <span class="o">=</span> <span class="n">compute_loss</span><span class="p">(</span><span class="n">supernet</span><span class="p">,</span> <span class="n">batch</span><span class="p">)</span>
+            <span class="n">arch_optimizer</span><span class="o">.</span><span class="n">zero_grad</span><span class="p">()</span>
+            <span class="n">loss</span><span class="o">.</span><span class="n">backward</span><span class="p">()</span>
+            <span class="n">arch_optimizer</span><span class="o">.</span><span class="n">step</span><span class="p">()</span>
+
+        <span class="c1"># 步骤3：温度退火</span>
+        <span class="n">temperature</span> <span class="o">*=</span> <span class="mf">0.95</span>
+
+    <span class="c1"># 导出最优架构</span>
+    <span class="n">best_arch</span> <span class="o">=</span> <span class="n">derive_architecture</span><span class="p">(</span><span class="n">supernet</span><span class="o">.</span><span class="n">arch_params</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">best_arch</span>
+</code></pre></div>
+
+<ol start="4">
+<li><strong>效率优化</strong></li>
+</ol>
+<p>使用Early Stopping和Performance Prediction：</p>
+<div class="codehilite"><pre><span></span><code><span class="k">class</span> <span class="nc">PerformancePredictor</span><span class="p">:</span>
+    <span class="k">def</span> <span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">history</span> <span class="o">=</span> <span class="p">[]</span>
+
+    <span class="k">def</span> <span class="nf">predict</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">arch_encoding</span><span class="p">,</span> <span class="n">partial_epochs</span><span class="o">=</span><span class="mi">5</span><span class="p">):</span>
+        <span class="c1"># 训练少量epoch</span>
+        <span class="n">model</span> <span class="o">=</span> <span class="n">create_model</span><span class="p">(</span><span class="n">arch_encoding</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">epoch</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">partial_epochs</span><span class="p">):</span>
+            <span class="n">train_epoch</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
+
+        <span class="n">early_performance</span> <span class="o">=</span> <span class="n">evaluate</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
+
+        <span class="c1"># 使用高斯过程预测最终性能</span>
+        <span class="n">gp</span> <span class="o">=</span> <span class="n">GaussianProcess</span><span class="p">()</span>
+        <span class="n">gp</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">history</span><span class="p">)</span>
+        <span class="n">predicted_final</span> <span class="o">=</span> <span class="n">gp</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span>
+            <span class="p">[</span><span class="n">arch_encoding</span><span class="p">,</span> <span class="n">early_performance</span><span class="p">]</span>
+        <span class="p">)</span>
+
+        <span class="k">return</span> <span class="n">predicted_final</span>
+</code></pre></div>
+
+<ol start="5">
+<li><strong>多目标优化</strong></li>
+</ol>
+<p>同时优化性能和延迟：</p>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">pareto_search</span><span class="p">():</span>
+    <span class="n">population</span> <span class="o">=</span> <span class="p">[]</span>
+
+    <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">population_size</span><span class="p">):</span>
+        <span class="n">arch</span> <span class="o">=</span> <span class="n">sample_architecture</span><span class="p">()</span>
+        <span class="n">perf</span> <span class="o">=</span> <span class="n">evaluate_performance</span><span class="p">(</span><span class="n">arch</span><span class="p">)</span>
+        <span class="n">latency</span> <span class="o">=</span> <span class="n">measure_latency</span><span class="p">(</span><span class="n">arch</span><span class="p">)</span>
+        <span class="n">population</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">arch</span><span class="p">,</span> <span class="n">perf</span><span class="p">,</span> <span class="n">latency</span><span class="p">))</span>
+
+    <span class="c1"># 计算Pareto前沿</span>
+    <span class="n">pareto_front</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">arch</span><span class="p">,</span> <span class="n">perf</span><span class="p">,</span> <span class="n">lat</span> <span class="ow">in</span> <span class="n">population</span><span class="p">:</span>
+        <span class="n">dominated</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="k">for</span> <span class="n">other_arch</span><span class="p">,</span> <span class="n">other_perf</span><span class="p">,</span> <span class="n">other_lat</span> <span class="ow">in</span> <span class="n">population</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">other_perf</span> <span class="o">&gt;</span> <span class="n">perf</span> <span class="ow">and</span> <span class="n">other_lat</span> <span class="o">&lt;</span> <span class="n">lat</span><span class="p">:</span>
+                <span class="n">dominated</span> <span class="o">=</span> <span class="kc">True</span>
+                <span class="k">break</span>
+
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">dominated</span><span class="p">:</span>
+            <span class="n">pareto_front</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">arch</span><span class="p">,</span> <span class="n">perf</span><span class="p">,</span> <span class="n">lat</span><span class="p">))</span>
+
+    <span class="k">return</span> <span class="n">pareto_front</span>
+</code></pre></div>
+
+<p><strong>预期结果</strong>：</p>
+<ul>
+<li>搜索时间：48 GPU小时</li>
+<li>性能提升：NDCG@10提升3-5%</li>
+<li>延迟减少：相比手工设计减少20-30%</li>
+<li>发现的关键pattern：</li>
+<li>浅层使用hadamard积</li>
+<li>深层使用attention</li>
+<li>skip connection有助于训练稳定性</li>
+</ul>
+</details>
+<p><strong>练习 6.8：设计统一的排序评估框架</strong>
+设计一个综合评估框架，同时考虑相关性、多样性、公平性、时效性等多个维度。</p>
+<p><em>Hint: 考虑多准则决策分析（MCDA）</em></p>
+<details>
+<summary>参考答案</summary>
+<ol>
+<li><strong>多维度指标体系</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">class</span> <span class="nc">UnifiedRankingEvaluator</span><span class="p">:</span>
+    <span class="k">def</span> <span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">metrics</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="s1">&#39;relevance&#39;</span><span class="p">:</span> <span class="p">{</span>
+                <span class="s1">&#39;ndcg&#39;</span><span class="p">:</span> <span class="n">NDCG</span><span class="p">(),</span>
+                <span class="s1">&#39;map&#39;</span><span class="p">:</span> <span class="n">MAP</span><span class="p">(),</span>
+                <span class="s1">&#39;mrr&#39;</span><span class="p">:</span> <span class="n">MRR</span><span class="p">()</span>
+            <span class="p">},</span>
+            <span class="s1">&#39;diversity&#39;</span><span class="p">:</span> <span class="p">{</span>
+                <span class="s1">&#39;ilad&#39;</span><span class="p">:</span> <span class="n">ILAD</span><span class="p">(),</span>  <span class="c1"># Intra-List Average Distance</span>
+                <span class="s1">&#39;coverage&#39;</span><span class="p">:</span> <span class="n">CategoryCoverage</span><span class="p">(),</span>
+                <span class="s1">&#39;novelty&#39;</span><span class="p">:</span> <span class="n">Novelty</span><span class="p">()</span>
+            <span class="p">},</span>
+            <span class="s1">&#39;fairness&#39;</span><span class="p">:</span> <span class="p">{</span>
+                <span class="s1">&#39;exposure&#39;</span><span class="p">:</span> <span class="n">ExposureFairness</span><span class="p">(),</span>
+                <span class="s1">&#39;demographic&#39;</span><span class="p">:</span> <span class="n">DemographicParity</span><span class="p">(),</span>
+                <span class="s1">&#39;equal_opportunity&#39;</span><span class="p">:</span> <span class="n">EqualOpportunity</span><span class="p">()</span>
+            <span class="p">},</span>
+            <span class="s1">&#39;user_satisfaction&#39;</span><span class="p">:</span> <span class="p">{</span>
+                <span class="s1">&#39;ctr&#39;</span><span class="p">:</span> <span class="n">CTR</span><span class="p">(),</span>
+                <span class="s1">&#39;dwell_time&#39;</span><span class="p">:</span> <span class="n">DwellTime</span><span class="p">(),</span>
+                <span class="s1">&#39;return_rate&#39;</span><span class="p">:</span> <span class="n">ReturnRate</span><span class="p">()</span>
+            <span class="p">},</span>
+            <span class="s1">&#39;business&#39;</span><span class="p">:</span> <span class="p">{</span>
+                <span class="s1">&#39;revenue&#39;</span><span class="p">:</span> <span class="n">Revenue</span><span class="p">(),</span>
+                <span class="s1">&#39;engagement&#39;</span><span class="p">:</span> <span class="n">Engagement</span><span class="p">(),</span>
+                <span class="s1">&#39;retention&#39;</span><span class="p">:</span> <span class="n">Retention</span><span class="p">()</span>
+            <span class="p">}</span>
+        <span class="p">}</span>
+
+        <span class="c1"># 默认权重（可通过A/B测试调整）</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="ow">or</span> <span class="p">{</span>
+            <span class="s1">&#39;relevance&#39;</span><span class="p">:</span> <span class="mf">0.4</span><span class="p">,</span>
+            <span class="s1">&#39;diversity&#39;</span><span class="p">:</span> <span class="mf">0.2</span><span class="p">,</span>
+            <span class="s1">&#39;fairness&#39;</span><span class="p">:</span> <span class="mf">0.15</span><span class="p">,</span>
+            <span class="s1">&#39;user_satisfaction&#39;</span><span class="p">:</span> <span class="mf">0.15</span><span class="p">,</span>
+            <span class="s1">&#39;business&#39;</span><span class="p">:</span> <span class="mf">0.1</span>
+        <span class="p">}</span>
+</code></pre></div>
+
+<ol start="2">
+<li><strong>归一化和聚合</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">normalize_scores</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">raw_scores</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;将不同量纲的指标归一化到[0,1]&quot;&quot;&quot;</span>
+    <span class="n">normalized</span> <span class="o">=</span> <span class="p">{}</span>
+
+    <span class="k">for</span> <span class="n">category</span><span class="p">,</span> <span class="n">scores</span> <span class="ow">in</span> <span class="n">raw_scores</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="n">normalized</span><span class="p">[</span><span class="n">category</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">metric</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">scores</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="c1"># Min-Max归一化</span>
+            <span class="n">min_val</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">baselines</span><span class="p">[</span><span class="n">category</span><span class="p">][</span><span class="n">metric</span><span class="p">][</span><span class="s1">&#39;min&#39;</span><span class="p">]</span>
+            <span class="n">max_val</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">baselines</span><span class="p">[</span><span class="n">category</span><span class="p">][</span><span class="n">metric</span><span class="p">][</span><span class="s1">&#39;max&#39;</span><span class="p">]</span>
+
+            <span class="k">if</span> <span class="n">max_val</span> <span class="o">&gt;</span> <span class="n">min_val</span><span class="p">:</span>
+                <span class="n">norm_value</span> <span class="o">=</span> <span class="p">(</span><span class="n">value</span> <span class="o">-</span> <span class="n">min_val</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">max_val</span> <span class="o">-</span> <span class="n">min_val</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">norm_value</span> <span class="o">=</span> <span class="mf">0.5</span>
+
+            <span class="n">normalized</span><span class="p">[</span><span class="n">category</span><span class="p">][</span><span class="n">metric</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">norm_value</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">normalized</span>
+
+<span class="k">def</span> <span class="nf">aggregate_scores</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">normalized_scores</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;多层次聚合&quot;&quot;&quot;</span>
+    <span class="c1"># 第一层：类别内聚合</span>
+    <span class="n">category_scores</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">category</span><span class="p">,</span> <span class="n">metrics</span> <span class="ow">in</span> <span class="n">normalized_scores</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="c1"># 使用几何平均避免某个指标过低</span>
+        <span class="n">category_scores</span><span class="p">[</span><span class="n">category</span><span class="p">]</span> <span class="o">=</span> <span class="n">gmean</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">metrics</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span>
+
+    <span class="c1"># 第二层：跨类别聚合</span>
+    <span class="n">final_score</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">weights</span><span class="p">[</span><span class="n">cat</span><span class="p">]</span> <span class="o">*</span> <span class="n">score</span> 
+        <span class="k">for</span> <span class="n">cat</span><span class="p">,</span> <span class="n">score</span> <span class="ow">in</span> <span class="n">category_scores</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+    <span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">final_score</span><span class="p">,</span> <span class="n">category_scores</span>
+</code></pre></div>
+
+<ol start="3">
+<li><strong>动态权重调整</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">class</span> <span class="nc">AdaptiveWeightOptimizer</span><span class="p">:</span>
+    <span class="k">def</span> <span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">evaluator</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">evaluator</span> <span class="o">=</span> <span class="n">evaluator</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">weight_history</span> <span class="o">=</span> <span class="p">[]</span>
+
+    <span class="k">def</span> <span class="nf">optimize_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">experiments</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;基于历史A/B测试结果优化权重&quot;&quot;&quot;</span>
+
+        <span class="k">def</span> <span class="nf">objective</span><span class="p">(</span><span class="n">weights</span><span class="p">):</span>
+            <span class="c1"># 确保权重和为1</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="n">weights</span> <span class="o">/</span> <span class="n">weights</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+
+            <span class="c1"># 计算加权得分与业务KPI的相关性</span>
+            <span class="n">scores</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="n">kpis</span> <span class="o">=</span> <span class="p">[]</span>
+
+            <span class="k">for</span> <span class="n">exp</span> <span class="ow">in</span> <span class="n">experiments</span><span class="p">:</span>
+                <span class="n">score</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">evaluator</span><span class="o">.</span><span class="n">evaluate</span><span class="p">(</span>
+                    <span class="n">exp</span><span class="p">[</span><span class="s1">&#39;ranking&#39;</span><span class="p">],</span> 
+                    <span class="n">weights</span><span class="o">=</span><span class="n">weights</span>
+                <span class="p">)</span>
+                <span class="n">scores</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">score</span><span class="p">)</span>
+                <span class="n">kpis</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">exp</span><span class="p">[</span><span class="s1">&#39;business_kpi&#39;</span><span class="p">])</span>
+
+            <span class="c1"># 最大化与KPI的相关性</span>
+            <span class="n">correlation</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">corrcoef</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="n">kpis</span><span class="p">)[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+            <span class="k">return</span> <span class="o">-</span><span class="n">correlation</span>
+
+        <span class="c1"># 使用贝叶斯优化</span>
+        <span class="kn">from</span> <span class="nn">skopt</span> <span class="kn">import</span> <span class="n">gp_minimize</span>
+
+        <span class="n">result</span> <span class="o">=</span> <span class="n">gp_minimize</span><span class="p">(</span>
+            <span class="n">objective</span><span class="p">,</span>
+            <span class="n">dimensions</span><span class="o">=</span><span class="p">[(</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">)]</span> <span class="o">*</span> <span class="mi">5</span><span class="p">,</span>  <span class="c1"># 5个类别的权重范围</span>
+            <span class="n">n_calls</span><span class="o">=</span><span class="mi">50</span>
+        <span class="p">)</span>
+
+        <span class="n">optimal_weights</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">x</span> <span class="o">/</span> <span class="nb">sum</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">x</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">evaluator</span><span class="o">.</span><span class="n">weights</span><span class="o">.</span><span class="n">keys</span><span class="p">(),</span> <span class="n">optimal_weights</span><span class="p">))</span>
+</code></pre></div>
+
+<ol start="4">
+<li><strong>可解释性报告</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">generate_evaluation_report</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ranking_result</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;生成详细的评估报告&quot;&quot;&quot;</span>
+
+    <span class="n">report</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s1">&#39;overall_score&#39;</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="s1">&#39;category_scores&#39;</span><span class="p">:</span> <span class="p">{},</span>
+        <span class="s1">&#39;detailed_metrics&#39;</span><span class="p">:</span> <span class="p">{},</span>
+        <span class="s1">&#39;warnings&#39;</span><span class="p">:</span> <span class="p">[],</span>
+        <span class="s1">&#39;recommendations&#39;</span><span class="p">:</span> <span class="p">[]</span>
+    <span class="p">}</span>
+
+    <span class="c1"># 计算各维度得分</span>
+    <span class="n">raw_scores</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">compute_all_metrics</span><span class="p">(</span><span class="n">ranking_result</span><span class="p">)</span>
+    <span class="n">normalized</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">normalize_scores</span><span class="p">(</span><span class="n">raw_scores</span><span class="p">)</span>
+    <span class="n">overall</span><span class="p">,</span> <span class="n">category</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">aggregate_scores</span><span class="p">(</span><span class="n">normalized</span><span class="p">)</span>
+
+    <span class="n">report</span><span class="p">[</span><span class="s1">&#39;overall_score&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="n">overall</span>
+    <span class="n">report</span><span class="p">[</span><span class="s1">&#39;category_scores&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="n">category</span>
+    <span class="n">report</span><span class="p">[</span><span class="s1">&#39;detailed_metrics&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="n">normalized</span>
+
+    <span class="c1"># 识别问题和机会</span>
+    <span class="k">for</span> <span class="n">cat</span><span class="p">,</span> <span class="n">score</span> <span class="ow">in</span> <span class="n">category</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">if</span> <span class="n">score</span> <span class="o">&lt;</span> <span class="mf">0.3</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">[</span><span class="s1">&#39;warnings&#39;</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">cat</span><span class="si">}</span><span class="s2">得分过低(</span><span class="si">{</span><span class="n">score</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">)，需要重点优化&quot;</span>
+            <span class="p">)</span>
+
+        <span class="c1"># 具体建议</span>
+        <span class="k">if</span> <span class="n">cat</span> <span class="o">==</span> <span class="s1">&#39;diversity&#39;</span> <span class="ow">and</span> <span class="n">score</span> <span class="o">&lt;</span> <span class="mf">0.5</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">[</span><span class="s1">&#39;recommendations&#39;</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="s2">&quot;建议：增加MMR或DPP后处理提升多样性&quot;</span>
+            <span class="p">)</span>
+        <span class="k">elif</span> <span class="n">cat</span> <span class="o">==</span> <span class="s1">&#39;fairness&#39;</span> <span class="ow">and</span> <span class="n">score</span> <span class="o">&lt;</span> <span class="mf">0.5</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">[</span><span class="s1">&#39;recommendations&#39;</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="s2">&quot;建议：引入公平性约束或重新采样训练数据&quot;</span>
+            <span class="p">)</span>
+
+    <span class="c1"># 可视化</span>
+    <span class="n">report</span><span class="p">[</span><span class="s1">&#39;visualization&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">create_radar_chart</span><span class="p">(</span><span class="n">category</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">report</span>
+</code></pre></div>
+
+<ol start="5">
+<li><strong>在线监控和告警</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">class</span> <span class="nc">RankingMonitor</span><span class="p">:</span>
+    <span class="k">def</span> <span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">evaluator</span><span class="p">,</span> <span class="n">thresholds</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">evaluator</span> <span class="o">=</span> <span class="n">evaluator</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">thresholds</span> <span class="o">=</span> <span class="n">thresholds</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">baseline</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="k">def</span> <span class="nf">monitor</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">live_ranking</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;实时监控排序质量&quot;&quot;&quot;</span>
+        <span class="n">current_scores</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">evaluator</span><span class="o">.</span><span class="n">evaluate</span><span class="p">(</span><span class="n">live_ranking</span><span class="p">)</span>
+
+        <span class="n">alerts</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">metric</span><span class="p">,</span> <span class="n">score</span> <span class="ow">in</span> <span class="n">current_scores</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="c1"># 检查绝对阈值</span>
+            <span class="k">if</span> <span class="n">score</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">thresholds</span><span class="p">[</span><span class="n">metric</span><span class="p">][</span><span class="s1">&#39;min&#39;</span><span class="p">]:</span>
+                <span class="n">alerts</span><span class="o">.</span><span class="n">append</span><span class="p">({</span>
+                    <span class="s1">&#39;level&#39;</span><span class="p">:</span> <span class="s1">&#39;critical&#39;</span><span class="p">,</span>
+                    <span class="s1">&#39;metric&#39;</span><span class="p">:</span> <span class="n">metric</span><span class="p">,</span>
+                    <span class="s1">&#39;message&#39;</span><span class="p">:</span> <span class="sa">f</span><span class="s1">&#39;</span><span class="si">{</span><span class="n">metric</span><span class="si">}</span><span class="s1">低于最低阈值&#39;</span>
+                <span class="p">})</span>
+
+            <span class="c1"># 检查相对变化</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">baseline</span><span class="p">:</span>
+                <span class="n">change</span> <span class="o">=</span> <span class="p">(</span><span class="n">score</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">baseline</span><span class="p">[</span><span class="n">metric</span><span class="p">])</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">baseline</span><span class="p">[</span><span class="n">metric</span><span class="p">]</span>
+                <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">change</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mf">0.1</span><span class="p">:</span>  <span class="c1"># 10%变化</span>
+                    <span class="n">alerts</span><span class="o">.</span><span class="n">append</span><span class="p">({</span>
+                        <span class="s1">&#39;level&#39;</span><span class="p">:</span> <span class="s1">&#39;warning&#39;</span><span class="p">,</span>
+                        <span class="s1">&#39;metric&#39;</span><span class="p">:</span> <span class="n">metric</span><span class="p">,</span>
+                        <span class="s1">&#39;message&#39;</span><span class="p">:</span> <span class="sa">f</span><span class="s1">&#39;</span><span class="si">{</span><span class="n">metric</span><span class="si">}</span><span class="s1">变化</span><span class="si">{</span><span class="n">change</span><span class="si">:</span><span class="s1">.1%</span><span class="si">}</span><span class="s1">&#39;</span>
+                    <span class="p">})</span>
+
+        <span class="k">return</span> <span class="n">alerts</span>
+</code></pre></div>
+
+<p><strong>实施建议</strong>：</p>
+<ol>
+<li>分阶段部署，先离线评估再在线验证</li>
+<li>建立基线，所有新模型与基线对比</li>
+<li>定期校准权重，反映业务优先级变化</li>
+<li>保留详细日志，支持事后分析</li>
+</ol>
+</details>
+<h2 id="_17">常见陷阱与错误</h2>
+<h3 id="1">1. 预训练模型的过度依赖</h3>
+<p><strong>陷阱</strong>：盲目使用BERT等大模型，忽视效率和成本
+<strong>解决</strong>：</p>
+<ul>
+<li>评估ROI：性能提升vs计算成本</li>
+<li>采用模型蒸馏降低在线服务成本</li>
+<li>使用级联架构，仅对top候选使用大模型</li>
+</ul>
+<h3 id="2">2. 强化学习的探索不足</h3>
+<p><strong>陷阱</strong>：过早收敛到次优策略
+<strong>解决</strong>：</p>
+<ul>
+<li>使用ε-greedy或Thompson Sampling保证探索</li>
+<li>定期重置部分参数避免局部最优</li>
+<li>离线评估充分再上线</li>
+</ul>
+<h3 id="3">3. 因果推断的错误假设</h3>
+<p><strong>陷阱</strong>：假设位置是唯一的混淆因子
+<strong>解决</strong>：</p>
+<ul>
+<li>考虑时间、上下文等其他混淆因子</li>
+<li>使用敏感性分析验证因果假设</li>
+<li>收集随机化实验数据验证模型</li>
+</ul>
+<h3 id="4">4. 公平性的过度约束</h3>
+<p><strong>陷阱</strong>：过强的公平性约束严重损害相关性
+<strong>解决</strong>：</p>
+<ul>
+<li>使用软约束而非硬约束</li>
+<li>分场景设置不同的公平性要求</li>
+<li>监控业务指标，动态调整约束强度</li>
+</ul>
+<h3 id="5-llm">5. LLM的不当使用</h3>
+<p><strong>陷阱</strong>：对所有查询使用LLM，成本失控
+<strong>解决</strong>：</p>
+<ul>
+<li>识别高价值查询才使用LLM</li>
+<li>缓存LLM结果，避免重复计算</li>
+<li>使用更小的专用模型处理常见查询</li>
+</ul>
+<h3 id="_18">调试技巧</h3>
+<ol>
+<li><strong>性能瓶颈定位</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span> <span class="nn">cProfile</span>
+<span class="n">profiler</span> <span class="o">=</span> <span class="n">cProfile</span><span class="o">.</span><span class="n">Profile</span><span class="p">()</span>
+<span class="n">profiler</span><span class="o">.</span><span class="n">enable</span><span class="p">()</span>
+<span class="c1"># 运行排序代码</span>
+<span class="n">profiler</span><span class="o">.</span><span class="n">disable</span><span class="p">()</span>
+<span class="n">profiler</span><span class="o">.</span><span class="n">print_stats</span><span class="p">(</span><span class="n">sort</span><span class="o">=</span><span class="s1">&#39;cumtime&#39;</span><span class="p">)</span>
+</code></pre></div>
+
+<ol start="2">
+<li><strong>梯度检查</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">gradient_check</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">loss_fn</span><span class="p">,</span> <span class="n">inputs</span><span class="p">,</span> <span class="n">epsilon</span><span class="o">=</span><span class="mf">1e-5</span><span class="p">):</span>
+    <span class="c1"># 数值梯度vs自动梯度</span>
+    <span class="n">param</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">parameters</span><span class="p">()[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="n">param</span><span class="o">.</span><span class="n">data</span> <span class="o">+=</span> <span class="n">epsilon</span>
+    <span class="n">loss_plus</span> <span class="o">=</span> <span class="n">loss_fn</span><span class="p">(</span><span class="n">model</span><span class="p">(</span><span class="n">inputs</span><span class="p">))</span>
+    <span class="n">param</span><span class="o">.</span><span class="n">data</span> <span class="o">-=</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">epsilon</span>
+    <span class="n">loss_minus</span> <span class="o">=</span> <span class="n">loss_fn</span><span class="p">(</span><span class="n">model</span><span class="p">(</span><span class="n">inputs</span><span class="p">))</span>
+    <span class="n">numerical_grad</span> <span class="o">=</span> <span class="p">(</span><span class="n">loss_plus</span> <span class="o">-</span> <span class="n">loss_minus</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">epsilon</span><span class="p">)</span>
+
+    <span class="n">param</span><span class="o">.</span><span class="n">data</span> <span class="o">+=</span> <span class="n">epsilon</span>
+    <span class="n">loss</span> <span class="o">=</span> <span class="n">loss_fn</span><span class="p">(</span><span class="n">model</span><span class="p">(</span><span class="n">inputs</span><span class="p">))</span>
+    <span class="n">loss</span><span class="o">.</span><span class="n">backward</span><span class="p">()</span>
+    <span class="n">auto_grad</span> <span class="o">=</span> <span class="n">param</span><span class="o">.</span><span class="n">grad</span>
+
+    <span class="n">diff</span> <span class="o">=</span> <span class="p">(</span><span class="n">numerical_grad</span> <span class="o">-</span> <span class="n">auto_grad</span><span class="p">)</span><span class="o">.</span><span class="n">abs</span><span class="p">()</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
+    <span class="k">assert</span> <span class="n">diff</span> <span class="o">&lt;</span> <span class="mf">1e-3</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;Gradient check failed: </span><span class="si">{</span><span class="n">diff</span><span class="si">}</span><span class="s2">&quot;</span>
+</code></pre></div>
+
+<ol start="3">
+<li><strong>数据泄露检测</strong></li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="k">def</span> <span class="nf">check_data_leakage</span><span class="p">(</span><span class="n">train_queries</span><span class="p">,</span> <span class="n">test_queries</span><span class="p">):</span>
+    <span class="n">overlap</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">train_queries</span><span class="p">)</span> <span class="o">&amp;</span> <span class="nb">set</span><span class="p">(</span><span class="n">test_queries</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">overlap</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Warning: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">overlap</span><span class="p">)</span><span class="si">}</span><span class="s2"> queries in both train and test&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">overlap</span><span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">test_queries</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="_19">最佳实践检查清单</h2>
+<h3 id="_20">设计阶段</h3>
+<ul>
+<li>[ ] 明确优化目标：短期指标vs长期价值</li>
+<li>[ ] 评估数据质量：标注一致性、覆盖度、偏差</li>
+<li>[ ] 选择合适架构：效率vs效果的权衡</li>
+<li>[ ] 考虑边界情况：冷启动、长尾查询、新内容</li>
+</ul>
+<h3 id="_21">实现阶段</h3>
+<ul>
+<li>[ ] 模块化设计：特征提取、模型、后处理分离</li>
+<li>[ ] 增量式开发：从简单基线逐步优化</li>
+<li>[ ] 充分的离线评估：多个数据集、多个指标</li>
+<li>[ ] 代码审查：特别关注数据泄露和训练/推理一致性</li>
+</ul>
+<h3 id="_22">部署阶段</h3>
+<ul>
+<li>[ ] A/B测试设计：样本量计算、分流策略</li>
+<li>[ ] 监控体系：实时指标、异常检测、告警机制</li>
+<li>[ ] 降级方案：模型失效时的fallback策略</li>
+<li>[ ] 迭代机制：模型更新流程、回滚能力</li>
+</ul>
+<h3 id="_23">维护阶段</h3>
+<ul>
+<li>[ ] 定期评估：模型性能衰减检测</li>
+<li>[ ] 数据更新：新数据收集和标注</li>
+<li>[ ] 偏差审计：公平性和多样性定期检查</li>
+<li>[ ] 知识沉淀：实验记录、经验总结</li>
+</ul>
+<h3 id="_24">技术债务管理</h3>
+<ul>
+<li>[ ] 文档完整性：模型假设、特征说明、已知问题</li>
+<li>[ ] 技术栈更新：框架版本、依赖管理</li>
+<li>[ ] 性能优化：定期profile，识别瓶颈</li>
+<li>[ ] 架构演进：随业务增长的扩展性规划</li>
+</ul>
+</details>
+            </article>
+            
+            <nav class="page-nav"><a href="chapter5.html" class="nav-link prev">← 第五章：生产系统的工程实践</a><a href="CLAUDE.html" class="nav-link next">Untitled →</a></nav>
+        </main>
+    </div>
+</body>
+</html>

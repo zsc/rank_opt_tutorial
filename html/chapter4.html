@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>第四章：高级优化方法</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/highlight.css">
+    <script src="assets/script.js" defer></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$']],
+                displayMath: [['$$', '$$']],
+                processEscapes: false,
+                packages: {'[+]': ['noerrors', 'ams']}
+            },
+            options: {
+                ignoreHtmlClass: 'tex2jax_ignore',
+                processHtmlClass: 'tex2jax_process'
+            },
+            loader: {
+                load: ['[tex]/noerrors', '[tex]/ams']
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h3>目录</h3>
+                <button id="sidebar-toggle" class="sidebar-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+            <div class="sidebar-search">
+                <input type="text" id="sidebar-search-input" placeholder="搜索..." autocomplete="off">
+            </div>
+            <div id="tree-container">
+                <ul class="nav-list"><li class=""><a href="index.html">NDCG@k 优化：从理论到实践的完整指南</a></li><li class=""><a href="chapter1.html">第一章：排序评价指标基础</a></li><li class=""><a href="chapter2.html">第二章：NDCG的深入理解</a></li><li class=""><a href="chapter3.html">第三章：直接优化NDCG的算法突破</a></li><li class="active"><a href="chapter4.html">第四章：高级优化方法</a></li><li class=""><a href="chapter5.html">第五章：生产系统的工程实践</a></li><li class=""><a href="chapter6.html">第六章：前沿进展与未来方向</a></li><li class=""><a href="CLAUDE.html">Untitled</a></li></ul>
+            </div>
+        </nav>
+        
+        <main class="content">
+            <article>
+                <h1 id="_1">第四章：高级优化方法</h1>
+<h2 id="_2">集成学习与深度学习的融合</h2>
+<p>在前面的章节中，我们深入探讨了NDCG的数学原理和LambdaRank的创新思想。本章将进一步拓展这些概念，介绍如何将Lambda梯度与现代机器学习技术相结合，包括梯度提升决策树（GBDT）、深度神经网络以及最新的预训练语言模型。我们还将探讨多目标优化的挑战，以及工业界巨头如微软Bing和Google Search的技术演进历程。</p>
+<h3 id="_3">本章学习目标</h3>
+<p>完成本章学习后，您将能够：</p>
+<ol>
+<li><strong>理解LambdaMART的核心机制</strong>：掌握如何将Lambda梯度与GBDT结合，理解为什么这种组合在工业界如此成功</li>
+<li><strong>掌握Listwise排序方法</strong>：深入理解ListNet、ListMLE等直接优化列表级目标的算法</li>
+<li><strong>应用神经排序模型</strong>：从DSSM的双塔架构到BERT的精排模型，了解深度学习在排序中的演进</li>
+<li><strong>处理多目标优化</strong>：学会在相关性、多样性、新鲜度等多个目标间找到平衡</li>
+<li><strong>借鉴工业实践</strong>：通过微软和Google的案例，理解技术选择背后的权衡</li>
+<li><strong>探索前沿技术</strong>：了解对比学习等最新技术在排序优化中的应用</li>
+</ol>
+<h2 id="41-lambdamartgbdtlambda">4.1 LambdaMART：GBDT遇上Lambda梯度</h2>
+<h3 id="411-martlambdamart">4.1.1 从MART到LambdaMART的演进</h3>
+<p>LambdaMART是微软研究院在2010年提出的算法，它巧妙地将LambdaRank的梯度计算与MART（Multiple Additive Regression Trees）相结合。这个组合之所以强大，是因为它同时利用了：</p>
+<ul>
+<li><strong>GBDT的非线性建模能力</strong>：能够自动发现特征交互</li>
+<li><strong>Lambda梯度的排序感知性</strong>：直接优化NDCG等排序指标</li>
+<li><strong>集成学习的鲁棒性</strong>：通过多个弱学习器降低过拟合风险</li>
+</ul>
+<p>让我们先回顾MART的基本框架。MART通过迭代地添加回归树来最小化损失函数：</p>
+<p>$$F_m(x) = F_{m-1}(x) + \eta \cdot h_m(x)$$
+其中 $h_m(x)$ 是第 $m$ 轮学习的回归树，$\eta$ 是学习率。</p>
+<h3 id="412-lambda">4.1.2 Lambda梯度在树模型中的应用</h3>
+<p>LambdaMART的关键创新在于如何定义每轮树的训练目标。与传统GBDT使用均方误差或逻辑损失不同，LambdaMART使用Lambda梯度作为伪响应值：</p>
+<div class="codehilite"><pre><span></span><code>对于每个查询q和其文档对(i,j)：
+
+1. 计算当前模型的预测分数：s_i = F(x_i), s_j = F(x_j)
+2. 计算Lambda梯度：
+   λ_ij = -σ/(1 + exp(σ(s_i - s_j))) × |ΔNDCG_ij|
+
+3. 累积梯度：
+   λ_i = Σ_j λ_ij (对所有与i配对的j求和)
+</code></pre></div>
+
+<p>这里的 $|\Delta NDCG_{ij}|$ 是交换文档 $i$ 和 $j$ 的位置对NDCG造成的变化，这正是LambdaRank的核心思想。</p>
+<h3 id="413">4.1.3 树的分裂准则与特征重要性</h3>
+<p>在构建每棵回归树时，LambdaMART使用特殊的分裂准则。对于候选分裂点，我们计算：
+$$\text{Gain} = \frac{(\sum_{x \in L} \lambda_x)^2}{n_L} + \frac{(\sum_{x \in R} \lambda_x)^2}{n_R} - \frac{(\sum_{x \in P} \lambda_x)^2}{n_P}$$
+其中 $L$、$R$、$P$ 分别表示左子节点、右子节点和父节点，$n$ 是样本数。</p>
+<p>这个公式的直观理解是：好的分裂应该让具有相似Lambda梯度的样本聚集在同一个子节点中。</p>
+<p><strong>特征重要性计算</strong>：</p>
+<p>LambdaMART提供了自然的特征重要性度量。对于特征 $f$，其重要性可以通过以下方式计算：
+$$\text{Importance}(f) = \sum_{t \in \text{Trees}} \sum_{s \in \text{Splits}_t(f)} \text{Gain}(s) \times n(s)$$
+这里我们累加了所有树中使用特征 $f$ 的分裂点带来的增益，权重为经过该分裂点的样本数。</p>
+<h3 id="414">4.1.4 超参数调优策略</h3>
+<p>LambdaMART的性能高度依赖于超参数的选择。关键超参数包括：</p>
+<ol>
+<li>
+<p><strong>树的数量（num_trees）</strong>：通常在500-1000之间
+   - 过少：欠拟合，无法捕捉复杂模式
+   - 过多：训练时间长，可能过拟合</p>
+</li>
+<li>
+<p><strong>树的深度（max_depth）</strong>：通常在3-10之间
+   - 浅树：更快的训练，更好的泛化，但可能欠拟合
+   - 深树：能捕捉复杂交互，但容易过拟合</p>
+</li>
+<li>
+<p><strong>学习率（learning_rate）</strong>：通常在0.01-0.3之间
+   - 小学习率配合更多树通常效果更好
+   - 经验法则：learning_rate × num_trees ≈ constant</p>
+</li>
+<li>
+<p><strong>最小叶子样本数（min_samples_leaf）</strong>：防止过拟合的重要参数
+   - 对于排序任务，通常设置为50-200</p>
+</li>
+</ol>
+<p>实践中的调优策略：</p>
+<div class="codehilite"><pre><span></span><code><span class="n">网格搜索基准配置</span><span class="err">：</span>
+
+<span class="mf">1.</span><span class="w"> </span><span class="n">固定</span><span class="w"> </span><span class="n">num_trees</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">500</span><span class="p">,</span><span class="w"> </span><span class="n">learning_rate</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.1</span>
+<span class="mf">2.</span><span class="w"> </span><span class="n">搜索</span><span class="w"> </span><span class="n">max_depth</span><span class="w"> </span><span class="err">∈</span><span class="w"> </span><span class="p">{</span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="mi">7</span><span class="p">,</span><span class="w"> </span><span class="mi">9</span><span class="p">}</span>
+<span class="mf">3.</span><span class="w"> </span><span class="n">搜索</span><span class="w"> </span><span class="n">min_samples_leaf</span><span class="w"> </span><span class="err">∈</span><span class="w"> </span><span class="p">{</span><span class="mi">50</span><span class="p">,</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span><span class="w"> </span><span class="mi">200</span><span class="p">}</span>
+<span class="mf">4.</span><span class="w"> </span><span class="n">使用验证集NDCG</span><span class="mi">@10</span><span class="n">选择最佳配置</span>
+<span class="mf">5.</span><span class="w"> </span><span class="n">微调</span><span class="w"> </span><span class="n">num_trees</span><span class="w"> </span><span class="n">和</span><span class="w"> </span><span class="n">learning_rate</span>
+</code></pre></div>
+
+<h2 id="42-listnetlistmlelistwise">4.2 ListNet、ListMLE等Listwise方法</h2>
+<h3 id="421-pointwiselistwise">4.2.1 从Pointwise到Listwise的范式转变</h3>
+<p>排序学习方法可以分为三大类：</p>
+<ul>
+<li><strong>Pointwise</strong>：将排序问题转化为回归或分类问题</li>
+<li><strong>Pairwise</strong>：考虑文档对的相对顺序（如RankNet、LambdaRank）</li>
+<li><strong>Listwise</strong>：直接优化整个排序列表</li>
+</ul>
+<p>Listwise方法的核心思想是定义在整个排序列表上的损失函数，而不是单个文档或文档对。这种方法更直接地建模了排序问题的本质。</p>
+<h3 id="422-listnet">4.2.2 ListNet：基于概率分布的排序</h3>
+<p>ListNet（2007年，刘铁岩等人）使用概率框架来建模排序。核心思想是将排序列表转换为概率分布，然后最小化真实分布与预测分布之间的交叉熵。</p>
+<p><strong>Top-1概率模型</strong>：</p>
+<p>对于文档集合 $D = \{d_1, d_2, ..., d_n\}$，文档 $d_i$ 排在第一位的概率定义为：
+$$P(d_i | s) = \frac{\exp(s_i)}{\sum_{j=1}^n \exp(s_j)}$$
+其中 $s_i$ 是文档 $d_i$ 的分数。这实际上是一个softmax函数。</p>
+<p><strong>损失函数</strong>：</p>
+<p>给定真实相关度标签 $y = (y_1, ..., y_n)$ 和预测分数 $s = (s_1, ..., s_n)$，ListNet的损失函数为：
+$$L(y, s) = -\sum_{i=1}^n P(d_i | y) \log P(d_i | s)$$
+这是两个概率分布之间的交叉熵。</p>
+<p><strong>计算优化</strong>：</p>
+<p>完整的ListNet需要计算所有排列的概率，复杂度为 $O(n!)$。实践中通常使用Top-k近似：
+$$L_{top-k}(y, s) = -\sum_{i=1}^k P^{(k)}(d_i | y) \log P^{(k)}(d_i | s)$$
+其中 $P^{(k)}$ 表示前k个位置的概率分布。</p>
+<h3 id="423-listmle">4.2.3 ListMLE：最大似然估计框架</h3>
+<p>ListMLE（2008年，夏强等人）使用最大似然估计来学习排序函数。它将排序看作是从所有可能排列中选择一个排列的过程。</p>
+<p><strong>Plackett-Luce模型</strong>：</p>
+<p>给定排序 $\pi = (\pi_1, \pi_2, ..., \pi_n)$，其概率定义为：
+$$P(\pi | s) = \prod_{i=1}^n \frac{\exp(s_{\pi_i})}{\sum_{j=i}^n \exp(s_{\pi_j})}$$
+这个模型的直观解释：</p>
+<ul>
+<li>从剩余文档中选择分数最高的放在位置1</li>
+<li>从剩余文档中选择分数最高的放在位置2</li>
+<li>依此类推...</li>
+</ul>
+<p><strong>损失函数</strong>：</p>
+<p>ListMLE的负对数似然损失为：
+$$L(\pi^*, s) = -\log P(\pi^* | s) = -\sum_{i=1}^n \left[ s_{\pi^*_i} - \log\sum_{j=i}^n \exp(s_{\pi^*_j}) \right]$$
+其中 $\pi^*$ 是真实的排序（根据相关度标签）。</p>
+<h3 id="424">4.2.4 计算复杂度与实践考虑</h3>
+<p><strong>复杂度分析</strong>：</p>
+<p>| 方法 | 时间复杂度 | 空间复杂度 | 优势 | 劣势 |</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>时间复杂度</th>
+<th>空间复杂度</th>
+<th>优势</th>
+<th>劣势</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pointwise</td>
+<td>$O(n)$</td>
+<td>$O(1)$</td>
+<td>简单快速</td>
+<td>忽略排序结构</td>
+</tr>
+<tr>
+<td>Pairwise</td>
+<td>$O(n^2)$</td>
+<td>$O(1)$</td>
+<td>考虑相对顺序</td>
+<td>样本不平衡</td>
+</tr>
+<tr>
+<td>ListNet</td>
+<td>$O(n^2)$</td>
+<td>$O(n)$</td>
+<td>直接优化列表</td>
+<td>计算开销大</td>
+</tr>
+<tr>
+<td>ListMLE</td>
+<td>$O(n^2)$</td>
+<td>$O(n)$</td>
+<td>理论保证强</td>
+<td>对噪声敏感</td>
+</tr>
+</tbody>
+</table>
+<p><strong>实践优化技巧</strong>：</p>
+<ol>
+<li><strong>截断策略</strong>：只考虑Top-k文档（k通常为10-20）</li>
+<li><strong>采样策略</strong>：对于大规模数据，随机采样负样本</li>
+<li><strong>批处理</strong>：使用mini-batch训练，平衡效率和稳定性</li>
+<li><strong>早停机制</strong>：监控验证集NDCG，避免过拟合</li>
+</ol>
+<h2 id="43-dssmbert">4.3 神经排序模型：从DSSM到BERT</h2>
+<h3 id="431-dssm">4.3.1 DSSM：深度语义匹配的双塔架构</h3>
+<p>DSSM（Deep Structured Semantic Models，2013年微软提出）开创了使用深度学习进行语义匹配的先河。其核心思想是将查询和文档映射到同一个低维语义空间，通过余弦相似度计算相关性。</p>
+<p><strong>架构设计</strong>：</p>
+<div class="codehilite"><pre><span></span><code>查询塔（Query Tower）        文档塔（Document Tower）
+        ↓                            ↓
+   Word Hashing                 Word Hashing
+        ↓                            ↓
+   FC Layer (300)               FC Layer (300)
+        ↓                            ↓
+   FC Layer (300)               FC Layer (300)
+        ↓                            ↓
+   FC Layer (128)               FC Layer (128)
+        ↓                            ↓
+   Query Vector                Document Vector
+         \                          /
+          \                        /
+           → Cosine Similarity ←
+</code></pre></div>
+
+<p><strong>Word Hashing技巧</strong>：</p>
+<p>为了处理词汇表爆炸问题，DSSM使用了字符级n-gram哈希：</p>
+<div class="codehilite"><pre><span></span><code>&quot;ranking&quot; → {&quot;#ra&quot;, &quot;ran&quot;, &quot;ank&quot;, &quot;nki&quot;, &quot;kin&quot;, &quot;ing&quot;, &quot;ng#&quot;}
+</code></pre></div>
+
+<p>这将词汇表大小从500K降低到30K，同时保留了语义信息。</p>
+<p><strong>训练目标</strong>：</p>
+<p>使用点击数据，最大化点击文档的概率：
+$$P(D^+ | Q) = \frac{\exp(\gamma \cdot \cos(Q, D^+))}{\sum_{D' \in \{D^+, D^-_1, ..., D^-_k\}} \exp(\gamma \cdot \cos(Q, D'))}$$
+其中 $D^+$ 是点击文档，$D^-_i$ 是负样本，$\gamma$ 是温度参数。</p>
+<h3 id="432">4.3.2 注意力机制在排序中的应用</h3>
+<p>注意力机制允许模型动态地关注查询和文档的不同部分，实现更精细的语义匹配。</p>
+<p><strong>交互式注意力</strong>：</p>
+<p>不同于DSSM的后期交互，基于注意力的模型允许早期交互：
+$$\text{Attention}(Q, D) = \text{softmax}\left(\frac{QW_q(DW_d)^T}{\sqrt{d_k}}\right)$$
+这产生一个注意力矩阵，表示查询中每个词对文档中每个词的关注程度。</p>
+<p><strong>多头注意力的优势</strong>：</p>
+<div class="codehilite"><pre><span></span><code>Multi-Head Attention允许模型同时关注不同类型的匹配信号：
+
+- Head 1: 精确匹配（exact match）
+- Head 2: 同义词匹配（synonym match）
+- Head 3: 语义相关（semantic relevance）
+- Head 4: 实体对齐（entity alignment）
+</code></pre></div>
+
+<h3 id="433-bert-for-ranking">4.3.3 BERT for Ranking</h3>
+<p>BERT（Bidirectional Encoder Representations from Transformers）的预训练-微调范式为排序任务带来了革命性的改进。</p>
+<p><strong>输入表示</strong>：</p>
+<p>对于排序任务，BERT的输入格式为：</p>
+<div class="codehilite"><pre><span></span><code><span class="o">[</span><span class="n">CLS</span><span class="o">]</span><span class="w"> </span><span class="n">query_tokens</span><span class="w"> </span><span class="o">[</span><span class="n">SEP</span><span class="o">]</span><span class="w"> </span><span class="n">document_tokens</span><span class="w"> </span><span class="o">[</span><span class="n">SEP</span><span class="o">]</span>
+</code></pre></div>
+
+<p><strong>微调策略</strong>：</p>
+<ol>
+<li><strong>Point-wise微调</strong>：</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="n">分数</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Linear</span><span class="p">(</span><span class="n">BERT_output</span><span class="o">[</span><span class="n">CLS</span><span class="o">]</span><span class="p">)</span>
+<span class="n">损失</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">MSE</span><span class="p">(</span><span class="n">分数</span><span class="p">,</span><span class="w"> </span><span class="n">相关度标签</span><span class="p">)</span>
+</code></pre></div>
+
+<ol start="2">
+<li><strong>Pair-wise微调</strong>：</li>
+</ol>
+<div class="codehilite"><pre><span></span><code><span class="n">分数差</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Linear</span><span class="p">(</span><span class="n">BERT</span><span class="o">[</span><span class="n">CLS</span><span class="o">]</span><span class="n">_pos</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">BERT</span><span class="o">[</span><span class="n">CLS</span><span class="o">]</span><span class="n">_neg</span><span class="p">)</span>
+<span class="n">损失</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nf">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">margin</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">分数差</span><span class="p">)</span>
+</code></pre></div>
+
+<ol start="3">
+<li><strong>List-wise微调</strong>：
+   结合ListNet或ListMLE损失函数</li>
+</ol>
+<p><strong>效率优化</strong>：</p>
+<p>BERT的计算成本是实际应用的主要挑战：</p>
+<p>| 技术 | 加速比 | 精度损失 | 适用场景 |</p>
+<table>
+<thead>
+<tr>
+<th>技术</th>
+<th>加速比</th>
+<th>精度损失</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>知识蒸馏</td>
+<td>10-100x</td>
+<td>1-3%</td>
+<td>在线服务</td>
+</tr>
+<tr>
+<td>量化</td>
+<td>2-4x</td>
+<td>&lt;1%</td>
+<td>边缘设备</td>
+</tr>
+<tr>
+<td>剪枝</td>
+<td>2-10x</td>
+<td>1-5%</td>
+<td>资源受限</td>
+</tr>
+<tr>
+<td>两阶段排序</td>
+<td>100x</td>
+<td>0%</td>
+<td>大规模系统</td>
+</tr>
+</tbody>
+</table>
+<h3 id="434">4.3.4 训练技巧与加速方法</h3>
+<p><strong>负采样策略</strong>：</p>
+<ol>
+<li><strong>随机采样</strong>：简单但可能包含太多简单负样本</li>
+<li><strong>困难负采样</strong>：选择分数接近正样本的负样本</li>
+<li><strong>在线困难负采样</strong>：动态调整采样分布</li>
+</ol>
+<div class="codehilite"><pre><span></span><code>困难负采样的实现：
+
+1. 使用当前模型对所有候选文档打分
+2. 选择分数最高的非相关文档作为负样本
+3. 平衡困难负样本和随机负样本的比例（通常7:3）
+</code></pre></div>
+
+<p><strong>混合精度训练</strong>：</p>
+<p>使用FP16进行前向传播和反向传播，FP32维护主权重：</p>
+<div class="codehilite"><pre><span></span><code>优势：
+
+- 内存使用减少50%
+- 训练速度提升2-3倍
+- 精度损失可忽略（&lt;0.1% NDCG）
+</code></pre></div>
+
+<p><strong>渐进式训练</strong>：</p>
+<div class="codehilite"><pre><span></span><code>阶段1：在大规模弱标注数据上预训练
+阶段2：在人工标注数据上微调
+阶段3：使用强化学习进行在线优化
+</code></pre></div>
+
+<h2 id="44">4.4 多目标排序优化</h2>
+<p>现实世界的排序系统需要同时优化多个目标。除了相关性，还需要考虑多样性、新鲜度、公平性等因素。这带来了新的技术挑战：如何在这些可能相互冲突的目标之间找到平衡？</p>
+<h3 id="441">4.4.1 多目标优化的数学框架</h3>
+<p><strong>目标函数的形式化</strong>：</p>
+<p>假设我们有 $k$ 个优化目标：$f_1(x), f_2(x), ..., f_k(x)$，多目标优化问题可以表示为：
+$$\max_{x \in \mathcal{X}} \{f_1(x), f_2(x), ..., f_k(x)\}$$
+由于这些目标通常相互冲突，不存在同时最大化所有目标的解。因此，我们寻找Pareto最优解。</p>
+<p><strong>Pareto最优性定义</strong>：</p>
+<p>解 $x^*$ 是Pareto最优的，当且仅当不存在另一个解 $x'$ 使得：</p>
+<ul>
+<li>$f_i(x') \geq f_i(x^*)$ 对所有 $i$ 成立</li>
+<li>$f_j(x') &gt; f_j(x^*)$ 对至少一个 $j$ 成立</li>
+</ul>
+<h3 id="442">4.4.2 相关性、多样性、新鲜度的权衡</h3>
+<p><strong>统一的评分框架</strong>：</p>
+<div class="codehilite"><pre><span></span><code>Score(d|q) = α·Relevance(d,q) + β·Diversity(d,D) + γ·Freshness(d) + δ·Fairness(d)
+</code></pre></div>
+
+<p>其中 $D$ 是已选择的文档集合，权重满足 $\alpha + \beta + \gamma + \delta = 1$。</p>
+<p><strong>多样性度量</strong>：</p>
+<ol>
+<li>
+<p><strong>基于内容的多样性</strong>：
+$$\text{Diversity}(d, D) = \min_{d' \in D} \text{distance}(d, d')$$</p>
+</li>
+<li>
+<p><strong>基于意图的多样性</strong>（xQuAD方法）：
+$$P(d|q,D) = (1-λ)P(d|q) + λ\sum_{i} P(i|q)P(d|i)\prod_{d' \in D}(1-P(d'|i))$$
+其中 $i$ 表示查询的潜在意图。</p>
+</li>
+</ol>
+<p><strong>新鲜度建模</strong>：</p>
+<p>文档的时效性可以用指数衰减模型：
+$$\text{Freshness}(d) = \exp(-\lambda_t \cdot (t_{current} - t_{publish}))$$
+其中 $\lambda_t$ 是衰减率，依赖于查询类型（新闻查询需要更大的 $\lambda_t$）。</p>
+<h3 id="443">4.4.3 多任务学习框架</h3>
+<p><strong>共享表示学习</strong>：</p>
+<div class="codehilite"><pre><span></span><code>            输入特征
+                ↓
+          共享编码器层
+           /    |    \
+          /     |     \
+    相关性头  多样性头  新鲜度头
+         ↓      ↓       ↓
+      score1  score2  score3
+</code></pre></div>
+
+<p><strong>损失函数设计</strong>：</p>
+<p>多任务学习的总损失：
+$$L_{total} = \sum_{i=1}^k w_i L_i + \lambda \cdot R(\theta)$$
+其中 $w_i$ 是任务权重，$R(\theta)$ 是正则化项。</p>
+<p><strong>动态权重调整</strong>：</p>
+<ol>
+<li>
+<p><strong>不确定性加权</strong>（Uncertainty Weighting）：
+$$L_{total} = \sum_{i=1}^k \frac{1}{2\sigma_i^2} L_i + \log \sigma_i$$
+其中 $\sigma_i$ 是任务 $i$ 的学习不确定性。</p>
+</li>
+<li>
+<p><strong>梯度归一化</strong>（GradNorm）：
+   动态调整权重使得各任务梯度范数相近：
+$$L_{grad} = \sum_{i=1}^k |G_i^{(t)} - \bar{G}^{(t)} \cdot r_i|$$</p>
+</li>
+</ol>
+<h3 id="444">4.4.4 在线动态权重调整</h3>
+<p><strong>上下文感知的权重</strong>：</p>
+<p>不同查询类型需要不同的目标权重：</p>
+<div class="codehilite"><pre><span></span><code>查询类型识别 → 权重预测网络 → 动态权重
+                     ↓
+              最终排序分数
+</code></pre></div>
+
+<p><strong>强化学习优化</strong>：</p>
+<p>使用强化学习动态调整权重：</p>
+<ul>
+<li><strong>状态</strong>：查询特征、用户历史、时间上下文</li>
+<li><strong>动作</strong>：权重组合 $(α, β, γ, δ)$</li>
+<li><strong>奖励</strong>：用户满意度指标（点击率、停留时间、满意度评分）</li>
+</ul>
+<p><strong>A/B测试框架</strong>：</p>
+<div class="codehilite"><pre><span></span><code><span class="n">实验设计</span><span class="err">：</span>
+
+<span class="mf">1.</span><span class="w"> </span><span class="n">基线</span><span class="err">：</span><span class="n">固定权重</span><span class="w"> </span><span class="n">α</span><span class="o">=</span><span class="mf">0.7</span><span class="p">,</span><span class="w"> </span><span class="n">β</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span><span class="w"> </span><span class="n">γ</span><span class="o">=</span><span class="mf">0.1</span>
+<span class="mf">2.</span><span class="w"> </span><span class="n">实验组A</span><span class="err">：</span><span class="n">上下文感知权重</span>
+<span class="mf">3.</span><span class="w"> </span><span class="n">实验组B</span><span class="err">：</span><span class="n">强化学习权重</span>
+<span class="mf">4.</span><span class="w"> </span><span class="n">度量指标</span><span class="err">：</span>
+<span class="w">   </span><span class="o">-</span><span class="w"> </span><span class="n">短期</span><span class="err">：</span><span class="n">CTR</span><span class="mi">@1</span><span class="p">,</span><span class="w"> </span><span class="n">CTR</span><span class="mi">@5</span>
+<span class="w">   </span><span class="o">-</span><span class="w"> </span><span class="n">长期</span><span class="err">：</span><span class="n">用户留存</span><span class="err">、</span><span class="n">会话深度</span>
+<span class="w">   </span><span class="o">-</span><span class="w"> </span><span class="n">多样性</span><span class="err">：</span><span class="n">ILD</span><span class="w"> </span><span class="p">(</span><span class="n">Intra</span><span class="o">-</span><span class="n">List</span><span class="w"> </span><span class="n">Distance</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="45-binggoogle-search">4.5 微软Bing、Google Search的技术演进</h2>
+<h3 id="451-binglambdamart">4.5.1 微软Bing的LambdaMART之路</h3>
+<p>微软Bing搜索引擎的排序系统演进展示了从简单模型到复杂集成的过程：</p>
+<p><strong>2009-2011：RankNet时代</strong></p>
+<ul>
+<li>使用神经网络学习pairwise偏好</li>
+<li>挑战：训练慢，无法直接优化NDCG</li>
+</ul>
+<p><strong>2011-2015：LambdaMART统治</strong></p>
+<ul>
+<li>LambdaMART成为主力排序器</li>
+<li>特征工程成为关键：从100+特征扩展到1000+特征</li>
+<li>引入个性化特征和查询改写</li>
+</ul>
+<p><strong>2015-2020：深度学习融合</strong></p>
+<ul>
+<li>DSSM用于语义匹配</li>
+<li>LambdaMART + DNN的混合架构</li>
+<li>引入BERT进行精排</li>
+</ul>
+<p><strong>2020-至今：大模型时代</strong></p>
+<ul>
+<li>GPT系列模型的应用</li>
+<li>检索增强生成（RAG）</li>
+<li>对话式搜索体验</li>
+</ul>
+<h3 id="452-google-search">4.5.2 Google Search的神经网络革命</h3>
+<p>Google的技术演进体现了从传统IR到神经IR的转变：</p>
+<p><strong>PageRank时代（1998-2010）</strong></p>
+<ul>
+<li>链接分析为主</li>
+<li>简单的TF-IDF相关性</li>
+</ul>
+<p><strong>Learning to Rank时代（2010-2015）</strong></p>
+<ul>
+<li>引入机器学习排序</li>
+<li>RankBrain系统（2015）：首个深度学习组件</li>
+</ul>
+<p><strong>BERT革命（2019）</strong></p>
+<ul>
+<li>BERT用于理解查询意图</li>
+<li>处理15%的全新查询</li>
+<li>多语言、多模态理解</li>
+</ul>
+<p><strong>MUM时代（2021-至今）</strong></p>
+<ul>
+<li>Multitask Unified Model</li>
+<li>1000倍于BERT的能力</li>
+<li>跨语言、跨模态搜索</li>
+</ul>
+            </article>
+            
+            <nav class="page-nav"><a href="chapter3.html" class="nav-link prev">← 第三章：直接优化NDCG的算法突破</a><a href="chapter5.html" class="nav-link next">第五章：生产系统的工程实践 →</a></nav>
+        </main>
+    </div>
+</body>
+</html>
